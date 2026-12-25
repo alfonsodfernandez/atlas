@@ -1,5 +1,5 @@
-import GlobeRenderer from './globe/GlobeRenderer';
-import type { GlobeStatus } from './globe/types';
+import createGlobeRenderer from './globe/GlobeRenderer';
+import type { GlobeHandle, GlobeStatus } from './globe/types';
 import { copy } from './texts';
 
 type DialogKind = 'help' | 'privacy' | 'accessible' | 'demo';
@@ -13,19 +13,8 @@ type IconName =
   | 'help'
   | 'close'
   | 'arrow';
-const paths: Record<IconName, string> = {
-  home: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
-  plus: '<path d="M5 12h14M12 5v14"/>',
-  minus: '<path d="M5 12h14"/>',
-  tilt: '<ellipse cx="12" cy="15" rx="8.5" ry="3.5" transform="rotate(-20 12 15)"/><path d="m9 4 3-2 3 2M12 2v8"/>',
-  rotate: '<path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/>',
-  pause: '<path d="M9 5v14M15 5v14"/>',
-  help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v.1"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
-};
 const icon = (name: IconName): string =>
-  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const escape = (value: string): string =>
   value.replace(
     /[&<>"']/g,
@@ -50,13 +39,13 @@ function template(): string {
   const dialogCountries = copy.demo.countries
     .map(
       (country) =>
-        `<button class="country-button" data-country="${country.code}" aria-label="${copy.demo.jumpPrefix} ${escape(country.name)}" disabled><span><strong>${escape(country.name)}</strong><small>${escape(country.region)}</small></span>${icon('arrow')}</button>`,
+        `<button class="country-button" data-country="${escape(country.code)}" aria-label="${escape(`${copy.demo.jumpPrefix} ${country.name}`)}" disabled><span><strong>${escape(country.name)}</strong><small>${escape(country.region)}</small></span>${icon('arrow')}</button>`,
     )
     .join('');
   const indexCountries = copy.demo.countries
     .map(
       (country) =>
-        `<button class="index-item" data-index-country="${country.code}" disabled><span class="index-code">${escape(country.code)}</span><span>${escape(country.name)}</span></button>`,
+        `<button class="index-item" data-index-country="${escape(country.code)}" disabled><span class="index-code">${escape(country.code)}</span><span>${escape(country.name)}</span></button>`,
     )
     .join('');
   return (
@@ -68,9 +57,10 @@ function template(): string {
     `<p class="sr-only" id="globe-instructions">${escape(copy.globeInstructions)}</p>` +
     `<div class="sr-only" role="status" aria-live="polite" data-testid="globe-status" data-state="loading">${escape(copy.status.loading)}</div><div class="sr-only" role="status" aria-live="polite" data-testid="selection-status"></div>` +
     `</main>` +
-    `<header class="app-header"><div class="brand-cluster"><a class="wordmark" href="#globo" aria-label="${escape(copy.brand)}"><svg viewBox="0 0 137 28" aria-hidden="true"><path d="M2 23 11 3l9 20M5.5 15.5h11M29 4h20M39 4v19M60 4v19h16M85 23l9-20 9 20M88.5 15.5h11M132 6c-4-4-16-4-16 3 0 7 17 2 17 10 0 7-14 7-19 2"/></svg><span class="sr-only">ATLAS</span></a><span class="hairline-v" aria-hidden="true"></span><button class="demo-trigger" data-dialog="demo" aria-label="${escape(copy.demoTrigger)}" data-tooltip="${escape(copy.tooltips.demo)}"><span class="demo-dot" aria-hidden="true"></span><span>3 países</span><span class="demo-note">Ejemplo</span></button></div><div class="header-tools"><button class="icon-button help-button" data-dialog="help" aria-label="${escape(copy.help)}" data-tooltip="${escape(copy.tooltips.help)}">${icon('help')}</button></div></header>` +
+    `<header class="app-header"><div class="brand-cluster"><a class="wordmark" href="#globo" aria-label="${escape(copy.brand)}"><svg viewBox="0 0 137 28" aria-hidden="true"><use href="#atlas-wordmark"/></svg><span class="sr-only">ATLAS</span></a><span class="hairline-v" aria-hidden="true"></span><button class="demo-trigger" data-dialog="demo" aria-label="${escape(copy.demoTrigger)}" data-tooltip="${escape(copy.tooltips.demo)}"><span class="demo-dot" aria-hidden="true"></span><span>${escape(copy.demo.count)}</span><span class="demo-note">${escape(copy.demo.badge)}</span></button></div><div class="header-tools"><button class="icon-button help-button" data-dialog="help" aria-label="${escape(copy.help)}" data-tooltip="${escape(copy.tooltips.help)}">${icon('help')}</button></div></header>` +
     `<nav class="country-index" aria-label="${escape(copy.demo.title)}">${indexCountries}</nav>` +
     `<div class="hover-readout" data-testid="hover-readout" aria-hidden="true" hidden></div>` +
+    `<div class="status-notice" data-testid="status-notice" aria-hidden="true" hidden></div>` +
     `<div class="stage-controls" role="group" aria-label="${escape(copy.controlsLabel)}"><div class="camera-controls">${cameraButton('home', copy.home, copy.tooltips.home, 'home')}<span class="hairline-v" aria-hidden="true"></span>${cameraButton('zoomOut', copy.zoomOut, copy.tooltips.zoomOut, 'minus')}${cameraButton('zoomIn', copy.zoomIn, copy.tooltips.zoomIn, 'plus')}${cameraButton('tilt', copy.tilt, copy.tooltips.tilt, 'tilt')}<button class="icon-button" data-action="rotation" aria-label="${escape(copy.rotation)}" aria-pressed="false" data-tooltip="${escape(copy.tooltips.pauseRotation)}" disabled>${icon('pause')}</button></div><span class="hairline-v controls-sep" aria-hidden="true"></span><button class="border-switch" role="switch" data-action="borders" aria-label="${escape(copy.borders)}" aria-checked="true" data-tooltip="${escape(copy.tooltips.hideBorders)}" disabled><span>${escape(copy.borders)}</span><span class="switch-track" aria-hidden="true"><span></span></span></button></div>` +
     `<footer class="app-footer"><div class="credits" aria-label="${escape(copy.attributionsLabel)}"><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">${escape(copy.cartographyCredit)}</a><span class="credit-dot" aria-hidden="true">·</span><span>${escape(copy.cartographyNote)}</span></div><span class="keyboard-hint" aria-hidden="true">${escape(copy.keyboardHint)}</span></footer>` +
     `<dialog class="info-dialog" aria-labelledby="dialog-title"><div class="dialog-content"><button class="dialog-close icon-button" data-action="close-dialog" aria-label="${escape(copy.close)}">${icon('close')}</button><h2 id="dialog-title" tabindex="-1"></h2>` +
@@ -98,6 +88,8 @@ export function mountAtlas(root: HTMLElement): () => void {
   const statusNode = query<HTMLElement>('[data-testid="globe-status"]');
   const selectionNode = query<HTMLElement>('[data-testid="selection-status"]');
   const hoverReadout = query<HTMLElement>('[data-testid="hover-readout"]');
+  const statusNotice = query<HTMLElement>('[data-testid="status-notice"]');
+  const countryIndex = query<HTMLElement>('.country-index');
   const fallback = query<HTMLElement>('.globe-fallback');
   const errorDescription = query<HTMLElement>('.error-description');
   const cameraButtons =
@@ -131,12 +123,13 @@ export function mountAtlas(root: HTMLElement): () => void {
   let hoveredCountry: string | null = null;
   let activeDialog: DialogKind | null = null;
   let returnFocus: HTMLElement | null = null;
-  let renderer: GlobeRenderer | null = null;
+  let renderer: GlobeHandle | null = null;
   let status: GlobeStatus = { state: 'loading' };
   let generation = 0;
   let disposed = false;
   let tooltipTarget: HTMLButtonElement | null = null;
   let hideTimer: number | undefined;
+  let lastTouchFocus = false;
 
   const clearHideTimer = (): void => {
     window.clearTimeout(hideTimer);
@@ -190,7 +183,10 @@ export function mountAtlas(root: HTMLElement): () => void {
       ? copy.demo.countries.find((item) => item.code === hoveredCountry)
       : undefined;
     if (shown && demoVisible) {
-      setText(hoverReadout, `${shown.name} · ${shown.region} · Ejemplo`);
+      setText(
+        hoverReadout,
+        `${shown.name} · ${shown.region} · ${copy.demo.badge}`,
+      );
       hoverReadout.hidden = false;
     } else {
       hoverReadout.hidden = true;
@@ -242,8 +238,11 @@ export function mountAtlas(root: HTMLElement): () => void {
     status = next;
     stage.dataset.globeState = next.state;
     statusNode.dataset.state = next.state;
-    setText(statusNode, copy.status[next.state]);
+    const showNotice = next.state === 'ready' && Boolean(next.message);
+    setText(statusNode, showNotice ? next.message! : copy.status[next.state]);
     setText(summaries.status, copy.status[next.state]);
+    statusNotice.hidden = !showNotice;
+    setText(statusNotice, showNotice ? next.message! : '');
     fallback.hidden = next.state !== 'error';
     setText(errorDescription, next.message ?? copy.error.description);
     updateControls();
@@ -287,6 +286,11 @@ export function mountAtlas(root: HTMLElement): () => void {
   const selectCountry = (code: string, focusStage = true): void => {
     const country = copy.demo.countries.find((item) => item.code === code);
     if (!country || !renderer || status.state !== 'ready') return;
+    if (!demoVisible) {
+      demoVisible = true;
+      renderer.setDemoVisible(true);
+      updateControls();
+    }
     activeCountry = country.code;
     if (dialog.open) closeDialog(false);
     if (focusStage) stage.focus({ preventScroll: true });
@@ -303,7 +307,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     host.replaceChildren();
     updateStatus({ state: 'loading' });
     try {
-      renderer = new GlobeRenderer(host, {
+      renderer = createGlobeRenderer(host, {
         autoRotate,
         bordersVisible,
         demoVisible,
@@ -441,8 +445,27 @@ export function mountAtlas(root: HTMLElement): () => void {
     { signal: events.signal },
   );
   root.addEventListener(
+    'pointerdown',
+    (event) => {
+      lastTouchFocus = event.pointerType === 'touch';
+      if (lastTouchFocus) hideTooltip();
+    },
+    { capture: true, signal: events.signal },
+  );
+  root.addEventListener(
+    'click',
+    () => {
+      if (lastTouchFocus)
+        queueMicrotask(() => {
+          lastTouchFocus = false;
+        });
+    },
+    { signal: events.signal },
+  );
+  root.addEventListener(
     'pointerover',
     (event) => {
+      if (event.pointerType !== 'mouse') return;
       const button =
         event.target instanceof Element
           ? event.target.closest<HTMLButtonElement>('button[data-tooltip]')
@@ -469,6 +492,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     'focusin',
     (event) => {
       if (
+        !lastTouchFocus &&
         event.target instanceof HTMLButtonElement &&
         event.target.dataset.tooltip
       )
@@ -482,10 +506,56 @@ export function mountAtlas(root: HTMLElement): () => void {
   root.addEventListener(
     'keydown',
     (event) => {
+      lastTouchFocus = false;
       if (event.key === 'Escape' && !tooltip.hidden && activeDialog === null) {
         event.preventDefault();
         hideTooltip();
       }
+    },
+    { signal: events.signal },
+  );
+  const setIndexHover = (code: string | null): void => {
+    if (code !== null && (!demoVisible || status.state !== 'ready')) return;
+    renderer?.setHoveredCountry(code);
+  };
+  countryIndex.addEventListener(
+    'pointerover',
+    (event) => {
+      if (event.pointerType !== 'mouse') return;
+      const button =
+        event.target instanceof Element
+          ? event.target.closest<HTMLButtonElement>('[data-index-country]')
+          : null;
+      if (button && !button.disabled)
+        setIndexHover(button.dataset.indexCountry ?? null);
+    },
+    { signal: events.signal },
+  );
+  countryIndex.addEventListener(
+    'pointerout',
+    (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && countryIndex.contains(next)) return;
+      setIndexHover(null);
+    },
+    { signal: events.signal },
+  );
+  countryIndex.addEventListener(
+    'focusin',
+    (event) => {
+      const button =
+        event.target instanceof HTMLButtonElement ? event.target : null;
+      if (button?.dataset.indexCountry && !button.disabled)
+        setIndexHover(button.dataset.indexCountry);
+    },
+    { signal: events.signal },
+  );
+  countryIndex.addEventListener(
+    'focusout',
+    (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && countryIndex.contains(next)) return;
+      setIndexHover(null);
     },
     { signal: events.signal },
   );
@@ -495,6 +565,13 @@ export function mountAtlas(root: HTMLElement): () => void {
   tooltip.addEventListener('pointerleave', scheduleTooltipHide, {
     signal: events.signal,
   });
+  dialog.addEventListener(
+    'click',
+    (event) => {
+      if (event.target === dialog) closeDialog();
+    },
+    { signal: events.signal },
+  );
   dialog.addEventListener(
     'cancel',
     (event) => {

@@ -16,6 +16,7 @@ import {
   type Orbit,
   type PositionDescription,
 } from './math';
+import { copy } from '../texts';
 import { earthFragment, earthVertex } from './shaders';
 import type { GlobeHandle, GlobeProps, GlobeStatus } from './types';
 
@@ -80,229 +81,202 @@ function classifyDemoCountry(
 }
 
 /** One opaque cartographic globe, drawn only when needed. */
-export default class GlobeRenderer implements GlobeHandle {
-  private readonly canvas = document.createElement('canvas');
-  private readonly abort = new AbortController();
-  private readonly cleanup: Array<() => void> = [];
-  private readonly gpuCleanup: Array<() => void> = [];
-  private readonly pointers = new Map<number, Pointer>();
-  private readonly view = new Float32Array(16);
-  private readonly projection = new Float32Array(16);
-  private readonly mvp = new Float32Array(16);
-  private readonly pose: CameraPose = {
+export default function createGlobeRenderer(
+  host: HTMLElement,
+  options: GlobeProps,
+): GlobeHandle {
+  const canvas = document.createElement('canvas');
+  const abort = new AbortController();
+  const cleanup: Array<() => void> = [];
+  const gpuCleanup: Array<() => void> = [];
+  const pointers = new Map<number, Pointer>();
+  const view = new Float32Array(16);
+  const projection = new Float32Array(16);
+  const mvp = new Float32Array(16);
+  const pose: CameraPose = {
     eye: [0, 0, 0],
     target: [0, 0, 0],
     up: [0, 0, 0],
   };
-  private readonly position: PositionDescription = {
+  const position: PositionDescription = {
     longitude: 0,
     latitude: 0,
     heightM: 0,
   };
-  private readonly pickA: GeoPoint = { longitude: 0, latitude: 0 };
-  private readonly pickB: GeoPoint = { longitude: 0, latitude: 0 };
-  private readonly onAnimationFrame = (time: number) => this.frame(time);
-  private gl: WebGL2RenderingContext | null = null;
-  private gpu: Graphics | null = null;
-  private activeMap: MapSource | null = null;
-  private pendingMap: MapSource | null = null;
-  private pickMask: Uint8Array | null = null;
-  private hover: string | null = null;
-  private uploading = false;
-  private detailAsked = false;
-  private intro = true;
-  private anim: Transition | null = null;
-  private vx = 0;
-  private vy = 0;
-  private dragAt = 0;
-  private loaded = false;
-  private ready = false;
-  private dead = false;
-  private lost = false;
-  private visible = true;
-  private raf = 0;
-  private lastFrame = 0;
-  private dirty = true;
-  private frames = 0;
-  private dpr = 1;
-  private cssWidth = 1;
-  private cssHeight = 1;
-  private moved = false;
-  private status: GlobeStatus = { state: 'loading' };
-  private orbit: Orbit = {
+  const pickA: GeoPoint = { longitude: 0, latitude: 0 };
+  const pickB: GeoPoint = { longitude: 0, latitude: 0 };
+  const orbit: Orbit = {
     longitude: HOME_LONGITUDE,
     latitude: HOME_LATITUDE,
     range: 2,
     tilt: 0,
   };
+  const onAnimationFrame = (time: number) => frame(time);
 
-  constructor(
-    private readonly host: HTMLElement,
-    private options: GlobeProps,
-  ) {
-    host.dataset.testid = 'atlas-globe';
-    host.dataset.engine = 'native-webgl2';
-    host.dataset.frameCount = '0';
-    host.dataset.drawCalls = '0';
-    host.dataset.mapDetail = 'base';
-    host.dataset.hoveredCountry = '';
-    this.canvas.setAttribute('aria-label', 'Globo terráqueo 3D de Atlas');
-    this.canvas.tabIndex = -1;
-    Object.assign(this.canvas.style, {
-      display: 'block',
-      width: '100%',
-      height: '100%',
-      touchAction: 'none',
-    });
-    host.append(this.canvas);
-    this.report('loading');
-    try {
-      this.gl = this.canvas.getContext('webgl2', {
-        alpha: false,
-        antialias: true,
-        depth: false,
-        stencil: false,
-        preserveDrawingBuffer: false,
-        powerPreference: 'low-power',
-      });
-      if (!this.gl) throw new Error('WebGL 2 no disponible.');
-      void this.loadTexture();
-      this.createGraphics();
-      this.installEvents();
-      this.resize();
-    } catch {
-      this.abort.abort();
-      this.releaseGraphics();
-      this.report(
-        'error',
-        'El globo necesita WebGL 2. Puedes reintentarlo o consultar la vista accesible.',
-      );
-    }
-  }
+  let autoRotate = options.autoRotate;
+  let bordersVisible = options.bordersVisible;
+  let demoVisible = options.demoVisible;
+  let reducedMotion = options.reducedMotion;
+  let gl: WebGL2RenderingContext | null = null;
+  let gpu: Graphics | null = null;
+  let activeMap: MapSource | null = null;
+  let pendingMap: MapSource | null = null;
+  let pickMask: Uint8Array | null = null;
+  let hover: string | null = null;
+  let uploading = false;
+  let detailFetching = false;
+  let detailRetryAt = 0;
+  let intro = true;
+  let anim: Transition | null = null;
+  let vx = 0;
+  let vy = 0;
+  let dragAt = 0;
+  let loaded = false;
+  let ready = false;
+  let dead = false;
+  let lost = false;
+  let visible = true;
+  let raf = 0;
+  let lastFrame = 0;
+  let dirty = true;
+  let frames = 0;
+  let dpr = 1;
+  let cssWidth = 1;
+  let cssHeight = 1;
+  let moved = false;
+  let status: GlobeStatus = { state: 'loading' };
 
-  private report(state: GlobeStatus['state'], message?: string): void {
-    if (this.dead) return;
+  const report = (state: GlobeStatus['state'], message?: string): void => {
+    if (dead) return;
     const next: GlobeStatus = {
       state,
       ...(message ? { message } : {}),
     };
     if (
-      this.status.state === state &&
-      this.status.message === next.message &&
-      this.host.dataset.engineState === state
+      status.state === state &&
+      status.message === next.message &&
+      host.dataset.engineState === state
     )
       return;
-    this.status = next;
-    this.host.dataset.engineState = state;
-    this.host.setAttribute('aria-busy', String(state === 'loading'));
-    this.options.onStatus(next);
-  }
+    status = next;
+    host.dataset.engineState = state;
+    host.setAttribute('aria-busy', String(state === 'loading'));
+    options.onStatus(next);
+  };
 
-  private shader(type: number, source: string): WebGLShader {
-    const gl = this.gl!;
-    const shader = gl.createShader(type);
-    if (!shader) throw new Error();
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      gl.deleteShader(shader);
+  const shader = (type: number, source: string): WebGLShader => {
+    const context = gl!;
+    const created = context.createShader(type);
+    if (!created) throw new Error();
+    context.shaderSource(created, source);
+    context.compileShader(created);
+    if (!context.getShaderParameter(created, context.COMPILE_STATUS)) {
+      context.deleteShader(created);
       throw new Error();
     }
-    return shader;
-  }
+    return created;
+  };
 
-  private program(vertex: string, fragment: string): WebGLProgram {
-    const gl = this.gl!;
-    const program = gl.createProgram();
-    if (!program) throw new Error();
-    this.gpuCleanup.push(() => gl.deleteProgram(program));
+  const program = (vertex: string, fragment: string): WebGLProgram => {
+    const context = gl!;
+    const created = context.createProgram();
+    if (!created) throw new Error();
+    gpuCleanup.push(() => context.deleteProgram(created));
     let a: WebGLShader | undefined;
     let b: WebGLShader | undefined;
     try {
-      a = this.shader(gl.VERTEX_SHADER, vertex);
-      b = this.shader(gl.FRAGMENT_SHADER, fragment);
-      gl.attachShader(program, a);
-      gl.attachShader(program, b);
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error();
+      a = shader(context.VERTEX_SHADER, vertex);
+      b = shader(context.FRAGMENT_SHADER, fragment);
+      context.attachShader(created, a);
+      context.attachShader(created, b);
+      context.linkProgram(created);
+      if (!context.getProgramParameter(created, context.LINK_STATUS))
+        throw new Error();
     } finally {
-      if (a) gl.deleteShader(a);
-      if (b) gl.deleteShader(b);
+      if (a) context.deleteShader(a);
+      if (b) context.deleteShader(b);
     }
-    return program;
-  }
+    return created;
+  };
 
-  private buffer(target: number, data: ArrayBufferView): WebGLBuffer {
-    const gl = this.gl!;
-    const buffer = gl.createBuffer();
-    if (!buffer) throw new Error();
-    this.gpuCleanup.push(() => gl.deleteBuffer(buffer));
-    gl.bindBuffer(target, buffer);
-    gl.bufferData(target, data, gl.STATIC_DRAW);
-    return buffer;
-  }
+  const buffer = (target: number, data: ArrayBufferView): WebGLBuffer => {
+    const context = gl!;
+    const created = context.createBuffer();
+    if (!created) throw new Error();
+    gpuCleanup.push(() => context.deleteBuffer(created));
+    context.bindBuffer(target, created);
+    context.bufferData(target, data, context.STATIC_DRAW);
+    return created;
+  };
 
-  private vao(): WebGLVertexArrayObject {
-    const gl = this.gl!;
-    const vao = gl.createVertexArray();
-    if (!vao) throw new Error();
-    this.gpuCleanup.push(() => gl.deleteVertexArray(vao));
-    gl.bindVertexArray(vao);
-    return vao;
-  }
+  const vao = (): WebGLVertexArrayObject => {
+    const context = gl!;
+    const created = context.createVertexArray();
+    if (!created) throw new Error();
+    gpuCleanup.push(() => context.deleteVertexArray(created));
+    context.bindVertexArray(created);
+    return created;
+  };
 
-  private createGraphics(): void {
-    const gl = this.gl!;
-    this.releaseGraphics();
-    const program = this.program(earthVertex, earthFragment);
+  const releaseGraphics = (): void => {
+    for (const fn of gpuCleanup.splice(0)) fn();
+    gpu = null;
+  };
+
+  const createGraphics = (): void => {
+    const context = gl!;
+    releaseGraphics();
+    const compiled = program(earthVertex, earthFragment);
     const mesh = createEarthMesh();
-    const sphereVao = this.vao();
-    this.buffer(gl.ARRAY_BUFFER, mesh.vertices);
-    this.buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+    const sphereVao = vao();
+    buffer(context.ARRAY_BUFFER, mesh.vertices);
+    buffer(context.ELEMENT_ARRAY_BUFFER, mesh.indices);
     for (const [location, length, offset] of [
       [0, 3, 0],
       [1, 3, 12],
       [2, 2, 24],
     ]) {
-      gl.enableVertexAttribArray(location!);
-      gl.vertexAttribPointer(location!, length!, gl.FLOAT, false, 32, offset!);
+      context.enableVertexAttribArray(location!);
+      context.vertexAttribPointer(
+        location!,
+        length!,
+        context.FLOAT,
+        false,
+        32,
+        offset!,
+      );
     }
     const graphics: Graphics = {
-      program,
-      mvpUniform: gl.getUniformLocation(program, 'uMvp'),
-      eyeUniform: gl.getUniformLocation(program, 'uEye'),
-      bordersUniform: gl.getUniformLocation(program, 'uBorders'),
-      demoUniform: gl.getUniformLocation(program, 'uDemo'),
-      hoverUniform: gl.getUniformLocation(program, 'uHover'),
+      program: compiled,
+      mvpUniform: context.getUniformLocation(compiled, 'uMvp'),
+      eyeUniform: context.getUniformLocation(compiled, 'uEye'),
+      bordersUniform: context.getUniformLocation(compiled, 'uBorders'),
+      demoUniform: context.getUniformLocation(compiled, 'uDemo'),
+      hoverUniform: context.getUniformLocation(compiled, 'uHover'),
       sphereVao,
       texture: null,
       indexCount: mesh.indices.length,
     };
-    this.gpu = graphics;
-    this.gpuCleanup.push(() => {
-      if (graphics.texture) gl.deleteTexture(graphics.texture);
+    gpu = graphics;
+    gpuCleanup.push(() => {
+      if (graphics.texture) context.deleteTexture(graphics.texture);
     });
-    gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, 'uMap'), 0);
-    gl.uniform1i(graphics.demoUniform, Number(this.options.demoVisible));
-    gl.uniform1i(graphics.bordersUniform, Number(this.options.bordersVisible));
-    gl.uniform1i(
+    context.useProgram(compiled);
+    context.uniform1i(context.getUniformLocation(compiled, 'uMap'), 0);
+    context.uniform1i(graphics.demoUniform, Number(demoVisible));
+    context.uniform1i(graphics.bordersUniform, Number(bordersVisible));
+    context.uniform1i(
       graphics.hoverUniform,
-      this.hover ? (HOVER_ID[this.hover] ?? 0) : 0,
+      hover ? (HOVER_ID[hover] ?? 0) : 0,
     );
-    gl.clearColor(243 / 255, 239 / 255, 230 / 255, 1);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
-  }
+    context.clearColor(243 / 255, 239 / 255, 230 / 255, 1);
+    context.disable(context.BLEND);
+    context.disable(context.DEPTH_TEST);
+    context.enable(context.CULL_FACE);
+    context.cullFace(context.BACK);
+  };
 
-  private releaseGraphics(): void {
-    for (const cleanup of this.gpuCleanup.splice(0)) cleanup();
-    this.gpu = null;
-  }
-
-  private extractPickMask(bitmap: ImageBitmap): void {
+  const extractPickMask = (bitmap: ImageBitmap): void => {
     try {
       const c = document.createElement('canvas');
       c.width = PICK_W;
@@ -311,29 +285,29 @@ export default class GlobeRenderer implements GlobeHandle {
       if (!ctx) return;
       ctx.drawImage(bitmap, 0, 0, PICK_W, PICK_H);
       const rgba = ctx.getImageData(0, 0, PICK_W, PICK_H).data;
-      const mask = this.pickMask ?? new Uint8Array(PICK_W * PICK_H);
+      const mask = pickMask ?? new Uint8Array(PICK_W * PICK_H);
       for (let i = 0; i < mask.length; i += 1)
         mask[i] = rgba[i * 4 + 2]! >= 120 ? 1 : 0;
-      this.pickMask = mask;
+      pickMask = mask;
     } catch {
       /* picking degrades gracefully */
     }
-  }
+  };
 
-  private pickAt(x: number, y: number, out: GeoPoint): GeoPoint | null {
-    const r = this.canvas.getBoundingClientRect();
+  const pickAt = (x: number, y: number, out: GeoPoint): GeoPoint | null => {
+    const r = canvas.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
     return pickEllipsoid(
-      cameraPose(this.orbit, this.pose),
-      this.cssWidth / this.cssHeight,
+      cameraPose(orbit, pose),
+      cssWidth / cssHeight,
       ((x - r.left) / r.width) * 2 - 1,
       1 - ((y - r.top) / r.height) * 2,
       out,
     );
-  }
+  };
 
-  private demoAt(p: GeoPoint | null): string | null {
-    if (!p || !this.options.demoVisible || !this.pickMask) return null;
+  const demoAt = (p: GeoPoint | null): string | null => {
+    if (!p || !demoVisible || !pickMask) return null;
     const x =
       Math.floor(((((p.longitude + 180) % 360) + 360) % 360) * (PICK_W / 360)) %
       PICK_W;
@@ -342,258 +316,433 @@ export default class GlobeRenderer implements GlobeHandle {
       0,
       PICK_H - 1,
     );
-    return this.pickMask[y * PICK_W + x]
+    return pickMask[y * PICK_W + x]
       ? classifyDemoCountry(p.longitude, p.latitude)
       : null;
-  }
+  };
 
-  private setHover(code: string | null): void {
-    if (this.hover === code) return;
-    this.hover = code;
-    this.host.dataset.hoveredCountry = code ?? '';
-    if (this.gpu && !this.lost) {
-      this.gl!.uniform1i(
-        this.gpu.hoverUniform,
-        code ? (HOVER_ID[code] ?? 0) : 0,
-      );
-      this.redraw();
+  const scheduleFrame = (): void => {
+    if (!raf && !dead && !lost && loaded && gpu && visible && !document.hidden)
+      raf = requestAnimationFrame(onAnimationFrame);
+  };
+
+  const redraw = (): void => {
+    dirty = true;
+    scheduleFrame();
+  };
+
+  const setHover = (code: string | null): void => {
+    if (hover === code) return;
+    hover = code;
+    host.dataset.hoveredCountry = code ?? '';
+    if (gpu && !lost) {
+      gl!.uniform1i(gpu.hoverUniform, code ? (HOVER_ID[code] ?? 0) : 0);
+      redraw();
     }
-    this.options.onHoverCountry?.(code);
-  }
+    options.onHoverCountry?.(code);
+  };
 
-  private updateCursor(x: number, y: number): void {
-    if (this.pointers.size > 0) {
-      this.canvas.style.cursor = 'grabbing';
+  const updateCursor = (x: number, y: number): void => {
+    if (pointers.size > 0) {
+      canvas.style.cursor = 'grabbing';
       return;
     }
-    const hit = this.pickAt(x, y, this.pickA);
-    const code = this.demoAt(hit);
-    this.setHover(code);
-    this.canvas.style.cursor = code ? 'pointer' : hit ? 'grab' : 'default';
-  }
+    const hit = pickAt(x, y, pickA);
+    const code = demoAt(hit);
+    setHover(code);
+    canvas.style.cursor = code ? 'pointer' : hit ? 'grab' : 'default';
+  };
 
-  private zoomAt(x: number, y: number, nextRange: number): void {
-    const before = this.pickAt(x, y, this.pickA);
-    this.orbit.range = clamp(nextRange, MIN_RANGE, MAX_RANGE);
-    const after = before ? this.pickAt(x, y, this.pickB) : null;
+  const zoomAt = (x: number, y: number, nextRange: number): void => {
+    const before = pickAt(x, y, pickA);
+    orbit.range = clamp(nextRange, MIN_RANGE, MAX_RANGE);
+    const after = before ? pickAt(x, y, pickB) : null;
     if (before && after) {
-      this.orbit.longitude = wrapLongitude(
-        this.orbit.longitude +
-          wrapLongitude(before.longitude - after.longitude),
+      orbit.longitude = wrapLongitude(
+        orbit.longitude + wrapLongitude(before.longitude - after.longitude),
       );
-      this.orbit.latitude = clamp(
-        this.orbit.latitude + (before.latitude - after.latitude),
+      orbit.latitude = clamp(
+        orbit.latitude + (before.latitude - after.latitude),
         -85,
         85,
       );
     }
-  }
+  };
 
-  private queueMap(source: MapSource): void {
-    if (this.dead || (this.activeMap?.detail && !source.detail)) return;
-    if (!this.pendingMap || source.detail || !this.pendingMap.detail)
-      this.pendingMap = source;
-    void this.uploadMaps();
-  }
-
-  private async uploadMaps(): Promise<void> {
-    if (
-      this.uploading ||
-      this.lost ||
-      !this.gpu ||
-      this.dead ||
-      this.gl?.isContextLost()
-    )
-      return;
-    this.uploading = true;
-    try {
-      while (
-        this.pendingMap &&
-        !this.lost &&
-        !this.dead &&
-        this.gpu &&
-        !this.gl?.isContextLost()
-      ) {
-        const source = this.pendingMap;
-        const graphics = this.gpu;
-        try {
-          if (!(await this.uploadTexture(source, graphics))) break;
-          if (this.pendingMap === source) this.pendingMap = null;
-        } catch {
-          if (this.pendingMap === source) this.pendingMap = null;
-          if (this.abort.signal.aborted) break;
-          if (source.detail && this.activeMap && !this.activeMap.detail) {
-            if (!this.loaded) this.pendingMap = this.activeMap;
-            else
-              this.report(
-                'ready',
-                'El detalle adicional no está disponible. Se mantiene el mapa base.',
-              );
-          } else {
-            this.report(
-              'error',
-              'No se pudo cargar el mapa. Puedes volver a intentarlo.',
-            );
-          }
-        }
-      }
-    } finally {
-      this.uploading = false;
-      if (
-        this.pendingMap &&
-        !this.lost &&
-        !this.dead &&
-        this.gpu &&
-        !this.gl?.isContextLost()
-      )
-        void this.uploadMaps();
-    }
-  }
-
-  private async uploadTexture(
+  const uploadTexture = async (
     source: MapSource,
     graphics: Graphics,
-  ): Promise<boolean> {
-    const gl = this.gl;
-    if (!gl || this.lost) return false;
+  ): Promise<boolean> => {
+    const context = gl;
+    if (!context || lost) return false;
     const bitmap = await createImageBitmap(source.blob, {
       imageOrientation: 'none',
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
-      if (
-        this.abort.signal.aborted ||
-        this.gpu !== graphics ||
-        gl.isContextLost()
-      )
+      if (abort.signal.aborted || gpu !== graphics || context.isContextLost())
         return false;
-      const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+      const limit = context.getParameter(context.MAX_TEXTURE_SIZE) as number;
       if (
         bitmap.width > limit ||
         bitmap.height > limit ||
         bitmap.width * bitmap.height > 8_388_608
       )
         throw new Error();
-      this.extractPickMask(bitmap);
-      const texture = gl.createTexture();
+      extractPickMask(bitmap);
+      const texture = context.createTexture();
       if (!texture) throw new Error();
       try {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_MIN_FILTER,
-          gl.LINEAR_MIPMAP_LINEAR,
+        context.activeTexture(context.TEXTURE0);
+        context.bindTexture(context.TEXTURE_2D, texture);
+        context.texParameteri(
+          context.TEXTURE_2D,
+          context.TEXTURE_WRAP_S,
+          context.REPEAT,
         );
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texImage2D(
-          gl.TEXTURE_2D,
+        context.texParameteri(
+          context.TEXTURE_2D,
+          context.TEXTURE_WRAP_T,
+          context.CLAMP_TO_EDGE,
+        );
+        context.texParameteri(
+          context.TEXTURE_2D,
+          context.TEXTURE_MIN_FILTER,
+          context.LINEAR_MIPMAP_LINEAR,
+        );
+        context.texParameteri(
+          context.TEXTURE_2D,
+          context.TEXTURE_MAG_FILTER,
+          context.LINEAR,
+        );
+        context.texImage2D(
+          context.TEXTURE_2D,
           0,
-          gl.RGB8,
-          gl.RGB,
-          gl.UNSIGNED_BYTE,
+          context.RGB8,
+          context.RGB,
+          context.UNSIGNED_BYTE,
           bitmap,
         );
-        gl.generateMipmap(gl.TEXTURE_2D);
-        if (gl.isContextLost()) return false;
-        if (gl.getError() !== gl.NO_ERROR) throw new Error();
+        context.generateMipmap(context.TEXTURE_2D);
+        if (context.isContextLost()) return false;
+        if (context.getError() !== context.NO_ERROR) throw new Error();
         const previous = graphics.texture;
         graphics.texture = texture;
-        if (previous) gl.deleteTexture(previous);
+        if (previous) context.deleteTexture(previous);
       } finally {
         if (graphics.texture !== texture) {
-          gl.deleteTexture(texture);
-          gl.bindTexture(gl.TEXTURE_2D, graphics.texture);
+          context.deleteTexture(texture);
+          context.bindTexture(context.TEXTURE_2D, graphics.texture);
         }
       }
-      this.activeMap = source;
-      this.host.dataset.mapDetail = source.detail ? 'detail' : 'base';
-      this.loaded = true;
-      this.redraw();
+      activeMap = source;
+      host.dataset.mapDetail = source.detail ? 'detail' : 'base';
+      loaded = true;
+      if (source.detail) {
+        detailFetching = false;
+        detailRetryAt = 0;
+        if (ready && status.message === copy.errors.detailUnavailable)
+          report('ready');
+      }
+      redraw();
       return true;
     } finally {
       bitmap.close();
     }
-  }
+  };
 
-  private async loadTexture(): Promise<void> {
+  const uploadMaps = async (): Promise<void> => {
+    if (uploading || lost || !gpu || dead || gl?.isContextLost()) return;
+    uploading = true;
+    try {
+      while (pendingMap && !lost && !dead && gpu && !gl?.isContextLost()) {
+        const source = pendingMap;
+        const graphics = gpu;
+        try {
+          if (!(await uploadTexture(source, graphics))) break;
+          if (pendingMap === source) pendingMap = null;
+        } catch {
+          if (pendingMap === source) pendingMap = null;
+          if (abort.signal.aborted) break;
+          if (source.detail && activeMap && !activeMap.detail) {
+            detailFetching = false;
+            detailRetryAt = performance.now() + 15_000;
+            if (!loaded) pendingMap = activeMap;
+            else report('ready', copy.errors.detailUnavailable);
+          } else {
+            report('error', copy.errors.mapLoad);
+          }
+        }
+      }
+    } finally {
+      uploading = false;
+      if (pendingMap && !lost && !dead && gpu && !gl?.isContextLost())
+        void uploadMaps();
+    }
+  };
+
+  const queueMap = (source: MapSource): void => {
+    if (dead || (activeMap?.detail && !source.detail)) return;
+    if (!pendingMap || source.detail || !pendingMap.detail) pendingMap = source;
+    void uploadMaps();
+  };
+
+  const loadTexture = async (): Promise<void> => {
     try {
       const response = await fetch(
-        `${import.meta.env.BASE_URL}maps/atlas-map.png?v=4`,
-        { signal: this.abort.signal },
+        `${import.meta.env.BASE_URL}maps/atlas-map.png?v=${__ATLAS_MAP_V__}`,
+        { signal: abort.signal },
       );
       if (!response.ok) throw new Error();
       const blob = await response.blob();
-      if (this.abort.signal.aborted) return;
-      this.queueMap({ blob, detail: false });
+      if (abort.signal.aborted) return;
+      queueMap({ blob, detail: false });
     } catch {
-      if (!this.abort.signal.aborted)
-        this.report(
-          'error',
-          'No se pudo cargar la imagen de la Tierra. Puedes volver a intentarlo.',
-        );
+      if (!abort.signal.aborted) report('error', copy.errors.mapLoad);
     }
-  }
+  };
 
-  private loadDetail(): void {
+  const loadDetail = (): void => {
     if (
-      !this.ready ||
-      !this.moved ||
-      this.orbit.range > DETAIL_RANGE ||
-      this.detailAsked
+      !ready ||
+      !moved ||
+      orbit.range > DETAIL_RANGE ||
+      detailFetching ||
+      activeMap?.detail ||
+      pendingMap?.detail ||
+      performance.now() < detailRetryAt
     )
       return;
-    this.detailAsked = true;
-    void fetch(`${import.meta.env.BASE_URL}maps/atlas-map-detail.png`, {
-      signal: this.abort.signal,
-    })
+    detailFetching = true;
+    void fetch(
+      `${import.meta.env.BASE_URL}maps/atlas-map-detail.png?v=${__ATLAS_DETAIL_V__}`,
+      { signal: abort.signal },
+    )
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const blob = await response.blob();
-        if (!this.abort.signal.aborted) this.queueMap({ blob, detail: true });
+        if (!abort.signal.aborted) queueMap({ blob, detail: true });
       })
       .catch(() => {
-        if (!this.abort.signal.aborted && !this.lost && this.ready)
-          this.report(
-            'ready',
-            'El detalle adicional no está disponible. Se mantiene el mapa base.',
-          );
+        detailFetching = false;
+        detailRetryAt = performance.now() + 15_000;
+        if (!abort.signal.aborted && !lost && ready)
+          report('ready', copy.errors.detailUnavailable);
       });
-  }
+  };
 
-  private coasting(): boolean {
-    return (
-      !this.options.reducedMotion &&
-      this.pointers.size === 0 &&
-      Math.hypot(this.vx, this.vy) > 0.8
+  const coasting = (): boolean =>
+    !reducedMotion && pointers.size === 0 && Math.hypot(vx, vy) > 0.8;
+
+  const describe = (): void => {
+    const described = describePosition(cameraPose(orbit, pose).eye, position);
+    const data = host.dataset;
+    data.cameraHeight = described.heightM.toFixed(2);
+    data.cameraLongitude = described.longitude.toFixed(5);
+    data.cameraLatitude = described.latitude.toFixed(5);
+    data.cameraPitch = (-90 + degrees(orbit.tilt)).toFixed(2);
+  };
+
+  const interact = (): void => {
+    anim = null;
+    vx = 0;
+    vy = 0;
+    intro = false;
+    moved = true;
+    autoRotate = false;
+    options.onInteraction();
+  };
+
+  const changed = (): void => {
+    orbit.longitude = wrapLongitude(orbit.longitude);
+    describe();
+    redraw();
+    loadDetail();
+  };
+
+  const resize = (): void => {
+    if (dead) return;
+    const size = host.getBoundingClientRect();
+    cssWidth = Math.max(size.width, 1);
+    cssHeight = Math.max(size.height, 1);
+    dpr = Math.min(
+      window.devicePixelRatio || 1,
+      2,
+      Math.sqrt(MAX_PIXELS / (cssWidth * cssHeight)),
     );
-  }
+    const width = Math.max(1, Math.floor(cssWidth * dpr));
+    const height = Math.max(1, Math.floor(cssHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    if (!lost) gl?.viewport(0, 0, width, height);
+    perspective(projection, cssWidth / cssHeight, 0.000001, MAX_RANGE + 4);
+    if (!moved) {
+      const range = homeRange(cssWidth / cssHeight);
+      if (anim) anim.target.range = range;
+      else orbit.range = range * (intro && !reducedMotion ? 1.055 : 1);
+    }
+    describe();
+    redraw();
+  };
 
-  private installEvents(): void {
-    const cv = this.canvas;
-    const o = this.orbit;
-    const pts = this.pointers;
+  const moveTo = (target: Orbit, duration = 850, arcLift = 0): void => {
+    vx = 0;
+    vy = 0;
+    if (reducedMotion) {
+      orbit.longitude = target.longitude;
+      orbit.latitude = target.latitude;
+      orbit.range = target.range;
+      orbit.tilt = target.tilt;
+      anim = null;
+      changed();
+      return;
+    }
+    anim = {
+      longitude: orbit.longitude,
+      latitude: orbit.latitude,
+      range: orbit.range,
+      tilt: orbit.tilt,
+      target,
+      started: 0,
+      duration,
+      arcLift,
+    };
+    redraw();
+  };
+
+  const draw = (): void => {
+    const context = gl;
+    const graphics = gpu;
+    if (!context || !graphics || context.isContextLost()) return;
+    const nextPose = cameraPose(orbit, pose);
+    lookAt(view, nextPose.eye, nextPose.target, nextPose.up);
+    multiply(mvp, projection, view);
+    context.clear(context.COLOR_BUFFER_BIT);
+    context.uniformMatrix4fv(graphics.mvpUniform, false, mvp);
+    context.uniform3fv(graphics.eyeUniform, nextPose.eye);
+    context.drawElements(
+      context.TRIANGLES,
+      graphics.indexCount,
+      context.UNSIGNED_SHORT,
+      0,
+    );
+    if (frames === 0) host.dataset.drawCalls = '1';
+    frames += 1;
+    host.dataset.frameCount = String(frames);
+  };
+
+  const frame = (time: number): void => {
+    raf = 0;
+    if (dead || lost || !visible || document.hidden) return;
+    const animating = anim !== null;
+    const coast = coasting();
+    const rotating =
+      ready && autoRotate && !reducedMotion && !animating && !coast;
+    if (
+      !dirty &&
+      !animating &&
+      !coast &&
+      (!rotating || time - lastFrame < AUTO_FRAME_INTERVAL - 2)
+    ) {
+      if (rotating) scheduleFrame();
+      return;
+    }
+    dirty = false;
+    if (anim) {
+      const tr = anim;
+      if (!tr.started) tr.started = time;
+      const p = clamp((time - tr.started) / tr.duration, 0, 1);
+      const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      orbit.longitude = wrapLongitude(
+        tr.longitude + wrapLongitude(tr.target.longitude - tr.longitude) * ease,
+      );
+      orbit.latitude = tr.latitude + (tr.target.latitude - tr.latitude) * ease;
+      const baseRange = tr.range + (tr.target.range - tr.range) * ease;
+      orbit.range = clamp(
+        baseRange + tr.arcLift * 4 * p * (1 - p),
+        MIN_RANGE,
+        MAX_RANGE,
+      );
+      orbit.tilt = tr.tilt + (tr.target.tilt - tr.tilt) * ease;
+      if (p === 1) anim = null;
+      describe();
+      loadDetail();
+    } else if (coast) {
+      const dt = lastFrame ? Math.max(0.016, (time - lastFrame) / 1000) : 0.016;
+      const step = Math.min(dt, 0.05);
+      orbit.longitude = wrapLongitude(orbit.longitude + vx * step);
+      orbit.latitude = clamp(orbit.latitude + vy * step, -85, 85);
+      const decay = Math.exp(-dt * 8);
+      vx *= decay;
+      vy *= decay;
+      if (Math.hypot(vx, vy) < 1) {
+        vx = 0;
+        vy = 0;
+      }
+      describe();
+      loadDetail();
+    }
+    if (rotating && lastFrame)
+      orbit.longitude = wrapLongitude(
+        orbit.longitude + Math.min((time - lastFrame) / 1_000, 0.1) * 0.3,
+      );
+    lastFrame = time;
+    try {
+      draw();
+      if (rotating) {
+        const [x, , z] = pose.eye;
+        host.dataset.cameraLongitude = degrees(Math.atan2(-z, x)).toFixed(5);
+      }
+      if (loaded && !ready) {
+        ready = true;
+        report('ready');
+        if (intro) {
+          intro = false;
+          if (!reducedMotion)
+            moveTo(
+              {
+                longitude: HOME_LONGITUDE,
+                latitude: HOME_LATITUDE,
+                range: homeRange(cssWidth / cssHeight),
+                tilt: 0,
+              },
+              1_100,
+              0,
+            );
+        }
+        loadDetail();
+      }
+    } catch {
+      ready = false;
+      report('error', copy.errors.render);
+      return;
+    }
+    if (anim || coasting() || (ready && autoRotate && !reducedMotion))
+      scheduleFrame();
+  };
+
+  const installEvents = (): void => {
     const listen = (
       target: EventTarget,
       name: string,
       handler: EventListener,
-      options?: AddEventListenerOptions,
+      listenerOptions?: AddEventListenerOptions,
     ): void => {
-      target.addEventListener(name, handler, options);
-      this.cleanup.push(() =>
-        target.removeEventListener(name, handler, options),
+      target.addEventListener(name, handler, listenerOptions);
+      cleanup.push(() =>
+        target.removeEventListener(name, handler, listenerOptions),
       );
     };
     const pointerDown = (event: PointerEvent): void => {
       if (event.button !== 0 && event.button !== 1) return;
       event.preventDefault();
-      this.interact();
-      cv.focus({ preventScroll: true });
-      cv.setPointerCapture(event.pointerId);
-      pts.set(event.pointerId, {
+      interact();
+      canvas.focus({ preventScroll: true });
+      canvas.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
         startX: event.clientX,
@@ -601,13 +750,13 @@ export default class GlobeRenderer implements GlobeHandle {
         moved: false,
         button: event.button,
       });
-      cv.style.cursor = 'grabbing';
+      canvas.style.cursor = 'grabbing';
     };
     const pointerMove = (event: PointerEvent): void => {
-      const previous = pts.get(event.pointerId);
+      const previous = pointers.get(event.pointerId);
       if (!previous) {
-        if (event.pointerType === 'mouse' && this.ready)
-          this.updateCursor(event.clientX, event.clientY);
+        if (event.pointerType === 'mouse' && ready)
+          updateCursor(event.clientX, event.clientY);
         return;
       }
       const dx = event.clientX - previous.x;
@@ -621,9 +770,9 @@ export default class GlobeRenderer implements GlobeHandle {
       )
         previous.moved = true;
 
-      if (pts.size >= 2) {
+      if (pointers.size >= 2) {
         let partner: Pointer | undefined;
-        for (const pointer of pts.values()) {
+        for (const pointer of pointers.values()) {
           if (pointer !== previous) {
             partner = pointer;
             break;
@@ -639,496 +788,299 @@ export default class GlobeRenderer implements GlobeHandle {
           event.clientY - partner.y,
         );
         if (nextDistance > 1 && previousDistance > 1) {
-          this.zoomAt(
+          zoomAt(
             (event.clientX + partner.x) * 0.5,
             (event.clientY + partner.y) * 0.5,
-            (o.range * previousDistance) / nextDistance,
+            (orbit.range * previousDistance) / nextDistance,
           );
         }
-        o.tilt = clamp(o.tilt + dy * 0.003, 0, MAX_TILT);
-        this.vx = 0;
-        this.vy = 0;
+        orbit.tilt = clamp(orbit.tilt + dy * 0.003, 0, MAX_TILT);
+        vx = 0;
+        vy = 0;
       } else if (previous.button === 1 || event.shiftKey) {
-        o.tilt = clamp(o.tilt + dy * 0.006, 0, MAX_TILT);
-        this.vx = 0;
-        this.vy = 0;
+        orbit.tilt = clamp(orbit.tilt + dy * 0.006, 0, MAX_TILT);
+        vx = 0;
+        vy = 0;
       } else {
-        const scale = Math.max(0.001, Math.min(1, o.range / 3));
+        const scale = Math.max(0.001, Math.min(1, orbit.range / 3));
         const dLon = -dx * 0.3 * scale;
         const dLat = dy * 0.25 * scale;
-        o.longitude = wrapLongitude(o.longitude + dLon);
-        o.latitude = clamp(o.latitude + dLat, -85, 85);
+        orbit.longitude = wrapLongitude(orbit.longitude + dLon);
+        orbit.latitude = clamp(orbit.latitude + dLat, -85, 85);
         const now = performance.now();
-        const dt = Math.max(0.008, (now - this.dragAt) / 1000);
-        if (this.dragAt && dt < 0.12) {
-          this.vx = clamp(this.vx * 0.45 + (dLon / dt) * 0.55, -120, 120);
-          this.vy = clamp(this.vy * 0.45 + (dLat / dt) * 0.55, -120, 120);
+        const dt = Math.max(0.008, (now - dragAt) / 1000);
+        if (dragAt && dt < 0.12) {
+          vx = clamp(vx * 0.45 + (dLon / dt) * 0.55, -120, 120);
+          vy = clamp(vy * 0.45 + (dLat / dt) * 0.55, -120, 120);
         }
-        this.dragAt = now;
+        dragAt = now;
       }
       previous.x = event.clientX;
       previous.y = event.clientY;
-      this.changed();
+      changed();
     };
     const pointerUp = (event: PointerEvent): void => {
-      const pointer = pts.get(event.pointerId);
+      const pointer = pointers.get(event.pointerId);
       const wasSingleTap =
-        pointer && !pointer.moved && pointer.button === 0 && pts.size === 1;
-      pts.delete(event.pointerId);
-      if (cv.hasPointerCapture(event.pointerId))
-        cv.releasePointerCapture(event.pointerId);
-      if (wasSingleTap && this.ready) {
-        this.vx = 0;
-        this.vy = 0;
-        const country = this.demoAt(
-          this.pickAt(event.clientX, event.clientY, this.pickA),
-        );
+        pointer &&
+        !pointer.moved &&
+        pointer.button === 0 &&
+        pointers.size === 1;
+      pointers.delete(event.pointerId);
+      if (canvas.hasPointerCapture(event.pointerId))
+        canvas.releasePointerCapture(event.pointerId);
+      if (wasSingleTap && ready) {
+        vx = 0;
+        vy = 0;
+        const country = demoAt(pickAt(event.clientX, event.clientY, pickA));
         if (country) {
-          this.setHover(country);
-          this.options.onSelectCountry?.(country);
+          setHover(country);
+          options.onSelectCountry?.(country);
         }
-      } else if (pts.size === 0 && performance.now() - this.dragAt > 80) {
-        this.vx = 0;
-        this.vy = 0;
-      } else if (this.coasting()) {
-        this.lastFrame = 0;
-        this.scheduleFrame();
+      } else if (pointers.size === 0 && performance.now() - dragAt > 80) {
+        vx = 0;
+        vy = 0;
+      } else if (coasting()) {
+        lastFrame = 0;
+        scheduleFrame();
       }
-      if (event.pointerType === 'mouse' && this.ready)
-        this.updateCursor(event.clientX, event.clientY);
-      else cv.style.cursor = 'default';
+      if (event.pointerType === 'mouse' && ready)
+        updateCursor(event.clientX, event.clientY);
+      else canvas.style.cursor = 'default';
     };
     const pointerLeave = (): void => {
-      if (pts.size === 0) {
-        this.setHover(null);
-        cv.style.cursor = 'default';
+      if (pointers.size === 0) {
+        setHover(null);
+        canvas.style.cursor = 'default';
       }
     };
-    listen(cv, 'pointerdown', pointerDown as EventListener);
-    listen(cv, 'pointermove', pointerMove as EventListener);
-    listen(cv, 'pointerup', pointerUp as EventListener);
-    listen(cv, 'pointercancel', pointerUp as EventListener);
-    listen(cv, 'lostpointercapture', pointerUp as EventListener);
-    listen(cv, 'pointerleave', pointerLeave as EventListener);
+    listen(canvas, 'pointerdown', pointerDown as EventListener);
+    listen(canvas, 'pointermove', pointerMove as EventListener);
+    listen(canvas, 'pointerup', pointerUp as EventListener);
+    listen(canvas, 'pointercancel', pointerUp as EventListener);
+    listen(canvas, 'lostpointercapture', pointerUp as EventListener);
+    listen(canvas, 'pointerleave', pointerLeave as EventListener);
     listen(
-      cv,
+      canvas,
       'wheel',
       ((event: WheelEvent) => {
         event.preventDefault();
-        this.interact();
+        interact();
         const delta =
           event.deltaY *
-          (event.deltaMode === 1
-            ? 16
-            : event.deltaMode === 2
-              ? this.cssHeight
-              : 1);
-        this.zoomAt(
+          (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? cssHeight : 1);
+        zoomAt(
           event.clientX,
           event.clientY,
-          o.range * Math.exp(clamp(delta, -300, 300) * 0.0015),
+          orbit.range * Math.exp(clamp(delta, -300, 300) * 0.0015),
         );
-        this.changed();
+        changed();
       }) as EventListener,
       { passive: false },
     );
-    listen(cv, 'webglcontextlost', ((event: Event) => {
+    listen(canvas, 'webglcontextlost', ((event: Event) => {
       event.preventDefault();
-      this.lost = true;
-      this.gpuCleanup.length = 0;
-      this.gpu = null;
-      cancelAnimationFrame(this.raf);
-      this.raf = 0;
-      this.ready = false;
-      this.loaded = false;
-      this.report(
-        'error',
-        'Se ha interrumpido el renderizado. Puedes volver a intentarlo.',
-      );
+      lost = true;
+      gpuCleanup.length = 0;
+      gpu = null;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      ready = false;
+      loaded = false;
+      report('error', copy.errors.contextLost);
     }) as EventListener);
-    listen(cv, 'webglcontextrestored', (() => {
-      if (this.dead) return;
+    listen(canvas, 'webglcontextrestored', (() => {
+      if (dead) return;
       try {
-        this.lost = false;
-        this.createGraphics();
-        this.resize();
-        if (this.activeMap) this.queueMap(this.activeMap);
-        else void this.uploadMaps();
+        lost = false;
+        createGraphics();
+        resize();
+        if (activeMap) queueMap(activeMap);
+        else void uploadMaps();
       } catch {
-        this.releaseGraphics();
-        this.report(
-          'error',
-          'No se pudo recuperar el renderizado. Puedes volver a intentarlo.',
-        );
+        releaseGraphics();
+        report('error', copy.errors.contextRestore);
       }
     }) as EventListener);
     listen(document, 'visibilitychange', (() => {
-      this.lastFrame = 0;
+      lastFrame = 0;
       if (document.hidden) {
-        cancelAnimationFrame(this.raf);
-        this.raf = 0;
-      } else this.redraw();
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else redraw();
     }) as EventListener);
-    const resize = new ResizeObserver(() => this.resize());
-    resize.observe(this.host);
-    this.cleanup.push(() => resize.disconnect());
+    const resizeObserver = new ResizeObserver(() => resize());
+    resizeObserver.observe(host);
+    cleanup.push(() => resizeObserver.disconnect());
     const intersection = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
-      this.visible = entry?.isIntersecting ?? true;
-      this.lastFrame = 0;
-      if (!this.visible) {
-        cancelAnimationFrame(this.raf);
-        this.raf = 0;
-      } else this.redraw();
+      visible = entry?.isIntersecting ?? true;
+      lastFrame = 0;
+      if (!visible) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else redraw();
     });
-    intersection.observe(this.host);
-    this.cleanup.push(() => intersection.disconnect());
+    intersection.observe(host);
+    cleanup.push(() => intersection.disconnect());
+  };
+
+  const data = host.dataset;
+  data.testid = 'atlas-globe';
+  data.engine = 'native-webgl2';
+  data.frameCount = '0';
+  data.drawCalls = '0';
+  data.mapDetail = 'base';
+  data.hoveredCountry = '';
+  canvas.setAttribute('aria-label', copy.canvasLabel);
+  canvas.tabIndex = -1;
+  Object.assign(canvas.style, {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    touchAction: 'none',
+  });
+  host.append(canvas);
+  report('loading');
+  try {
+    gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: true,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'low-power',
+    });
+    if (!gl) throw new Error();
+    void loadTexture();
+    createGraphics();
+    installEvents();
+    resize();
+  } catch {
+    abort.abort();
+    releaseGraphics();
+    report('error', copy.errors.webgl);
   }
 
-  private resize(): void {
-    if (this.dead) return;
-    const size = this.host.getBoundingClientRect();
-    this.cssWidth = Math.max(size.width, 1);
-    this.cssHeight = Math.max(size.height, 1);
-    this.dpr = Math.min(
-      window.devicePixelRatio || 1,
-      2,
-      Math.sqrt(MAX_PIXELS / (this.cssWidth * this.cssHeight)),
-    );
-    const width = Math.max(1, Math.floor(this.cssWidth * this.dpr));
-    const height = Math.max(1, Math.floor(this.cssHeight * this.dpr));
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
-    if (!this.lost) this.gl?.viewport(0, 0, width, height);
-    perspective(
-      this.projection,
-      this.cssWidth / this.cssHeight,
-      0.000001,
-      MAX_RANGE + 4,
-    );
-    if (!this.moved) {
-      const range = homeRange(this.cssWidth / this.cssHeight);
-      if (this.anim) this.anim.target.range = range;
-      else
-        this.orbit.range =
-          range * (this.intro && !this.options.reducedMotion ? 1.055 : 1);
-    }
-    this.describe();
-    this.redraw();
-  }
-
-  private interact(): void {
-    this.anim = null;
-    this.vx = 0;
-    this.vy = 0;
-    this.intro = false;
-    this.moved = true;
-    this.options.autoRotate = false;
-    this.options.onInteraction();
-  }
-
-  private changed(): void {
-    this.orbit.longitude = wrapLongitude(this.orbit.longitude);
-    this.describe();
-    this.redraw();
-    this.loadDetail();
-  }
-
-  private describe(): void {
-    const position = describePosition(
-      cameraPose(this.orbit, this.pose).eye,
-      this.position,
-    );
-    this.host.dataset.cameraHeight = position.heightM.toFixed(2);
-    this.host.dataset.cameraLongitude = position.longitude.toFixed(5);
-    this.host.dataset.cameraLatitude = position.latitude.toFixed(5);
-    this.host.dataset.cameraPitch = (-90 + degrees(this.orbit.tilt)).toFixed(2);
-  }
-
-  private redraw(): void {
-    this.dirty = true;
-    this.scheduleFrame();
-  }
-
-  private scheduleFrame(): void {
-    if (
-      !this.raf &&
-      !this.dead &&
-      !this.lost &&
-      this.loaded &&
-      this.gpu &&
-      this.visible &&
-      !document.hidden
-    )
-      this.raf = requestAnimationFrame(this.onAnimationFrame);
-  }
-
-  private frame(time: number): void {
-    this.raf = 0;
-    if (this.dead || this.lost || !this.visible || document.hidden) return;
-    const animating = this.anim !== null;
-    const coast = this.coasting();
-    const rotating =
-      this.ready &&
-      this.options.autoRotate &&
-      !this.options.reducedMotion &&
-      !animating &&
-      !coast;
-    if (
-      !this.dirty &&
-      !animating &&
-      !coast &&
-      (!rotating || time - this.lastFrame < AUTO_FRAME_INTERVAL - 2)
-    ) {
-      if (rotating) this.scheduleFrame();
-      return;
-    }
-    this.dirty = false;
-    const o = this.orbit;
-    if (this.anim) {
-      const tr = this.anim;
-      if (!tr.started) tr.started = time;
-      const p = clamp((time - tr.started) / tr.duration, 0, 1);
-      const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      o.longitude = wrapLongitude(
-        tr.longitude + wrapLongitude(tr.target.longitude - tr.longitude) * ease,
+  return {
+    home(): void {
+      interact();
+      moved = false;
+      moveTo(
+        {
+          longitude: HOME_LONGITUDE,
+          latitude: HOME_LATITUDE,
+          range: homeRange(cssWidth / cssHeight),
+          tilt: 0,
+        },
+        850,
+        0,
       );
-      o.latitude = tr.latitude + (tr.target.latitude - tr.latitude) * ease;
-      const baseRange = tr.range + (tr.target.range - tr.range) * ease;
-      o.range = clamp(
-        baseRange + tr.arcLift * 4 * p * (1 - p),
-        MIN_RANGE,
-        MAX_RANGE,
+    },
+    goTo(longitude: number, latitude: number, range = 0.46): void {
+      if (
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(range)
+      )
+        return;
+      interact();
+      const targetLon = wrapLongitude(longitude);
+      const targetLat = clamp(latitude, -85, 85);
+      const dist = angularDistance(
+        orbit.longitude,
+        orbit.latitude,
+        targetLon,
+        targetLat,
       );
-      o.tilt = tr.tilt + (tr.target.tilt - tr.tilt) * ease;
-      if (p === 1) this.anim = null;
-      this.describe();
-      this.loadDetail();
-    } else if (coast) {
-      const dt = this.lastFrame
-        ? Math.max(0.016, (time - this.lastFrame) / 1000)
-        : 0.016;
-      const step = Math.min(dt, 0.05);
-      o.longitude = wrapLongitude(o.longitude + this.vx * step);
-      o.latitude = clamp(o.latitude + this.vy * step, -85, 85);
-      const decay = Math.exp(-dt * 8);
-      this.vx *= decay;
-      this.vy *= decay;
-      if (Math.hypot(this.vx, this.vy) < 1) {
-        this.vx = 0;
-        this.vy = 0;
-      }
-      this.describe();
-      this.loadDetail();
-    }
-    if (rotating && this.lastFrame)
-      o.longitude = wrapLongitude(
-        o.longitude + Math.min((time - this.lastFrame) / 1_000, 0.1) * 0.3,
+      const arcLift = Math.min(1.5, dist * 0.6);
+      const duration = Math.round(700 + Math.min(dist, Math.PI) * 180);
+      moveTo(
+        {
+          longitude: targetLon,
+          latitude: targetLat,
+          range: clamp(range, MIN_RANGE, MAX_RANGE),
+          tilt: 0,
+        },
+        duration,
+        arcLift,
       );
-    this.lastFrame = time;
-    try {
-      this.draw();
-      if (rotating) {
-        const [x, , z] = this.pose.eye;
-        this.host.dataset.cameraLongitude = degrees(Math.atan2(-z, x)).toFixed(
-          5,
+    },
+    zoomIn(): void {
+      interact();
+      orbit.range = clamp(orbit.range * 0.78, MIN_RANGE, MAX_RANGE);
+      changed();
+    },
+    zoomOut(): void {
+      interact();
+      orbit.range = clamp(orbit.range * 1.28, MIN_RANGE, MAX_RANGE);
+      changed();
+    },
+    rotate(direction: number): void {
+      interact();
+      if (Math.abs(direction) === 2)
+        orbit.latitude = clamp(
+          orbit.latitude - Math.sign(direction) * 7,
+          -85,
+          85,
         );
+      else orbit.longitude += Math.sign(direction) * 7;
+      changed();
+    },
+    tilt(): void {
+      interact();
+      orbit.tilt = orbit.tilt > 0.01 ? 0 : MAX_TILT;
+      changed();
+    },
+    setAutoRotate(value: boolean): void {
+      autoRotate = value;
+      lastFrame = 0;
+      if (value) {
+        redraw();
+      } else if (!dirty && !anim && !coasting()) {
+        cancelAnimationFrame(raf);
+        raf = 0;
       }
-      if (this.loaded && !this.ready) {
-        this.ready = true;
-        this.report('ready');
-        if (this.intro) {
-          this.intro = false;
-          if (!this.options.reducedMotion)
-            this.moveTo(
-              {
-                longitude: HOME_LONGITUDE,
-                latitude: HOME_LATITUDE,
-                range: homeRange(this.cssWidth / this.cssHeight),
-                tilt: 0,
-              },
-              1_100,
-              0,
-            );
-        }
-        this.loadDetail();
+    },
+    setBordersVisible(value: boolean): void {
+      bordersVisible = value;
+      if (gpu && !lost) gl!.uniform1i(gpu.bordersUniform, Number(value));
+      redraw();
+    },
+    setDemoVisible(value: boolean): void {
+      demoVisible = value;
+      if (!value) setHover(null);
+      if (gpu && !lost) gl!.uniform1i(gpu.demoUniform, Number(value));
+      redraw();
+    },
+    setHoveredCountry(code: string | null): void {
+      if (code !== null && !demoVisible) return;
+      setHover(code);
+    },
+    setReducedMotion(value: boolean): void {
+      reducedMotion = value;
+      if (value) {
+        intro = false;
+        vx = 0;
+        vy = 0;
+        if (anim) moveTo(anim.target);
       }
-    } catch {
-      this.ready = false;
-      this.report(
-        'error',
-        'No se pudo dibujar el planeta. Puedes volver a intentarlo.',
-      );
-      return;
-    }
-    if (
-      this.anim ||
-      this.coasting() ||
-      (this.ready && this.options.autoRotate && !this.options.reducedMotion)
-    )
-      this.scheduleFrame();
-  }
-
-  private moveTo(target: Orbit, duration = 850, arcLift = 0): void {
-    this.vx = 0;
-    this.vy = 0;
-    const o = this.orbit;
-    if (this.options.reducedMotion) {
-      o.longitude = target.longitude;
-      o.latitude = target.latitude;
-      o.range = target.range;
-      o.tilt = target.tilt;
-      this.anim = null;
-      this.changed();
-      return;
-    }
-    this.anim = {
-      longitude: o.longitude,
-      latitude: o.latitude,
-      range: o.range,
-      tilt: o.tilt,
-      target,
-      started: 0,
-      duration,
-      arcLift,
-    };
-    this.redraw();
-  }
-
-  private draw(): void {
-    const gl = this.gl;
-    const gpu = this.gpu;
-    if (!gl || !gpu || gl.isContextLost()) return;
-    const pose = cameraPose(this.orbit, this.pose);
-    lookAt(this.view, pose.eye, pose.target, pose.up);
-    multiply(this.mvp, this.projection, this.view);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniformMatrix4fv(gpu.mvpUniform, false, this.mvp);
-    gl.uniform3fv(gpu.eyeUniform, pose.eye);
-    gl.drawElements(gl.TRIANGLES, gpu.indexCount, gl.UNSIGNED_SHORT, 0);
-    if (this.frames === 0) this.host.dataset.drawCalls = '1';
-    this.frames += 1;
-    this.host.dataset.frameCount = String(this.frames);
-  }
-
-  home(): void {
-    this.interact();
-    this.moved = false;
-    this.moveTo(
-      {
-        longitude: HOME_LONGITUDE,
-        latitude: HOME_LATITUDE,
-        range: homeRange(this.cssWidth / this.cssHeight),
-        tilt: 0,
-      },
-      850,
-      0,
-    );
-  }
-  goTo(longitude: number, latitude: number, range = 0.46): void {
-    if (
-      !Number.isFinite(longitude) ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(range)
-    )
-      return;
-    this.interact();
-    const targetLon = wrapLongitude(longitude);
-    const targetLat = clamp(latitude, -85, 85);
-    const dist = angularDistance(
-      this.orbit.longitude,
-      this.orbit.latitude,
-      targetLon,
-      targetLat,
-    );
-    const arcLift = Math.min(1.5, dist * 0.6);
-    const duration = Math.round(700 + Math.min(dist, Math.PI) * 180);
-    this.moveTo(
-      {
-        longitude: targetLon,
-        latitude: targetLat,
-        range: clamp(range, MIN_RANGE, MAX_RANGE),
-        tilt: 0,
-      },
-      duration,
-      arcLift,
-    );
-  }
-  zoomIn(): void {
-    this.interact();
-    this.orbit.range = clamp(this.orbit.range * 0.78, MIN_RANGE, MAX_RANGE);
-    this.changed();
-  }
-  zoomOut(): void {
-    this.interact();
-    this.orbit.range = clamp(this.orbit.range * 1.28, MIN_RANGE, MAX_RANGE);
-    this.changed();
-  }
-  rotate(direction: number): void {
-    this.interact();
-    if (Math.abs(direction) === 2)
-      this.orbit.latitude = clamp(
-        this.orbit.latitude - Math.sign(direction) * 7,
-        -85,
-        85,
-      );
-    else this.orbit.longitude += Math.sign(direction) * 7;
-    this.changed();
-  }
-  tilt(): void {
-    this.interact();
-    this.orbit.tilt = this.orbit.tilt > 0.01 ? 0 : MAX_TILT;
-    this.changed();
-  }
-  setAutoRotate(value: boolean): void {
-    this.options.autoRotate = value;
-    this.lastFrame = 0;
-    if (value) {
-      this.redraw();
-    } else if (!this.dirty && !this.anim && !this.coasting()) {
-      cancelAnimationFrame(this.raf);
-      this.raf = 0;
-    }
-  }
-  setBordersVisible(value: boolean): void {
-    this.options.bordersVisible = value;
-    if (this.gpu && !this.lost)
-      this.gl!.uniform1i(this.gpu.bordersUniform, Number(value));
-    this.redraw();
-  }
-  setDemoVisible(value: boolean): void {
-    this.options.demoVisible = value;
-    if (!value) this.setHover(null);
-    if (this.gpu && !this.lost)
-      this.gl!.uniform1i(this.gpu.demoUniform, Number(value));
-    this.redraw();
-  }
-  setReducedMotion(value: boolean): void {
-    this.options.reducedMotion = value;
-    if (value) {
-      this.intro = false;
-      this.vx = 0;
-      this.vy = 0;
-      if (this.anim) this.moveTo(this.anim.target);
-    }
-    this.lastFrame = 0;
-    this.redraw();
-  }
-
-  destroy(): void {
-    if (this.dead) return;
-    this.dead = true;
-    this.abort.abort();
-    cancelAnimationFrame(this.raf);
-    for (const cleanup of this.cleanup.splice(0)) cleanup();
-    this.pointers.clear();
-    this.releaseGraphics();
-    this.activeMap = null;
-    this.pendingMap = null;
-    this.pickMask = null;
-    this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    this.canvas.remove();
-  }
+      lastFrame = 0;
+      redraw();
+    },
+    destroy(): void {
+      if (dead) return;
+      dead = true;
+      abort.abort();
+      cancelAnimationFrame(raf);
+      for (const fn of cleanup.splice(0)) fn();
+      pointers.clear();
+      releaseGraphics();
+      activeMap = null;
+      pendingMap = null;
+      pickMask = null;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      canvas.remove();
+    },
+  };
 }

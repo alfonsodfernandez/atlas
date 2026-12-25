@@ -133,6 +133,29 @@ a:focus-visible {
 .globe-stage:has(canvas:focus-visible)::after {
   opacity: 1;
 }
+.globe-stage[data-globe-state='loading']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(52vmin, 260px);
+  height: min(52vmin, 260px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  opacity: 0.45;
+  pointer-events: none;
+  animation: atlas-pulse 1.8s ease-in-out infinite;
+}
+@keyframes atlas-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
 .globe-viewport,
 .native-globe,
 .native-globe canvas {
@@ -277,17 +300,39 @@ a:focus-visible {
 /* Subtle live hover readout */
 .hover-readout {
   position: fixed;
-  top: max(26px, calc(env(safe-area-inset-top) + 8px));
+  top: max(22px, calc(env(safe-area-inset-top) + 4px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 18;
+  z-index: 19;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: rgba(248, 245, 238, 0.9);
+  backdrop-filter: blur(6px);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--ink);
-  text-shadow: var(--halo);
   pointer-events: none;
   white-space: nowrap;
+}
+
+/* Discrete notice when detail map degrades gracefully */
+.status-notice {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(66px, calc(env(safe-area-inset-bottom) + 56px));
+  z-index: 19;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: rgba(248, 245, 238, 0.92);
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  pointer-events: none;
 }
 
 /* Direct-on-canvas icon & switch controls */
@@ -641,6 +686,39 @@ a:focus-visible {
   pointer-events: none;
 }
 
+/* No-script fallback */
+.noscript-notice {
+  display: grid;
+  place-content: center;
+  min-height: 100dvh;
+  max-width: 48ch;
+  margin: 0 auto;
+  padding: 32px 24px;
+  gap: 12px;
+  text-align: center;
+  background: var(--paper);
+  color: var(--ink);
+}
+.noscript-notice h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.noscript-notice p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+/* Responsive: Medium Viewports */
+@media (max-width: 920px) {
+  .hover-readout {
+    top: max(66px, calc(env(safe-area-inset-top) + 48px));
+  }
+}
+
 /* Responsive: Mobile Portrait */
 @media (max-width: 720px) {
   .app-header {
@@ -654,6 +732,15 @@ a:focus-visible {
   .brand-cluster {
     gap: 10px;
   }
+  .demo-trigger,
+  .border-switch {
+    min-height: 44px;
+  }
+  .help-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
   .country-index,
   .keyboard-hint,
   .hover-readout {
@@ -662,24 +749,58 @@ a:focus-visible {
   .stage-controls {
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
-    bottom: max(36px, calc(env(safe-area-inset-bottom) + 28px));
+    bottom: max(40px, calc(env(safe-area-inset-bottom) + 32px));
     justify-content: space-between;
     gap: 4px;
     padding-top: 4px;
+  }
+  .status-notice {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: max(94px, calc(env(safe-area-inset-bottom) + 86px));
+    text-align: center;
   }
   .controls-sep {
     display: none;
   }
   .icon-button {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
   }
   .app-footer {
     left: max(14px, env(safe-area-inset-left));
     right: max(14px, env(safe-area-inset-right));
-    bottom: max(10px, env(safe-area-inset-bottom));
+    bottom: max(8px, env(safe-area-inset-bottom));
     align-items: center;
+  }
+  .credits a {
+    display: inline-block;
+    padding: 4px 2px;
+  }
+}
+
+/* Responsive: Narrow Mobile (320px) */
+@media (max-width: 364px) {
+  .stage-controls {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 2px;
+  }
+  .camera-controls {
+    gap: 1px;
+  }
+  .icon-button {
+    width: 36px;
+    height: 44px;
+    min-width: 36px;
+    padding: 6px;
+  }
+  .border-switch {
+    font-size: 11px;
+    gap: 6px;
+    padding: 0 2px;
   }
 }
 
@@ -700,6 +821,13 @@ a:focus-visible {
     padding: 2px 0;
     border-top: 1px solid var(--line);
   }
+  .status-notice {
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    transform: none;
+    bottom: max(62px, calc(env(safe-area-inset-bottom) + 52px));
+    text-align: left;
+  }
   .app-footer {
     left: max(16px, env(safe-area-inset-left));
     right: auto;
@@ -709,6 +837,9 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .globe-stage[data-globe-state='loading']::before {
+    animation: none;
+  }
   .index-item,
   .switch-track,
   .switch-track span {
