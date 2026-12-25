@@ -40,15 +40,18 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 ## Estructura y convenciones
 
 - `apps/web/`: TypeScript strict, DOM/CSS nativos y motor WebGL propio.
-- `apps/web/src/globe/`: matemáticas, geometría, shaders, cámara y recursos GPU.
+- `apps/web/src/globe/`: matemáticas, geometría, shaders, cámara (`camera.ts`),
+  texturas/LUT (`textures.ts`), entrada (`input.ts`) y orquestador GPU
+  (`GlobeRenderer.ts`).
 - `packages/timeline-parser/`: futura lógica isomórfica de importación; sin APIs
   de Node. Investiga los formatos actuales antes de escribir parsers.
 - `packages/geo/`: futura geocodificación offline.
 - `scripts/`: calidad, generación reproducible y mediciones.
 - `public/data/`: futura salida agregada y saneada.
-- `public/maps/`: máscara inicial y máscara de detalle que se carga bajo demanda.
+- `public/maps/`: capas iniciales (`atlas-map.png`, `atlas-ids.png`) y de
+  detalle (`atlas-map-detail.png`, `atlas-ids-detail.png`) bajo demanda.
 - `scripts/geo/`: fuente Natural Earth fijada; no se publica con la web.
-- `docs/cartografia.md`: procedencia, licencia y generación de la máscara.
+- `docs/cartografia.md`: procedencia, licencia y generación de las capas.
 - UI y documentación en español; conserva los textos centralizados para i18n.
 - Usa eventos con limpieza explícita y conserva el foco y el teclado en diálogos.
 - Valida entradas de buffers y límites antes de crear vistas o reservar memoria.
@@ -57,10 +60,10 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
   activa; suspéndelos si el documento o el visor dejan de estar visibles.
 - Respeta movimiento reducido y los límites de resolución del renderizador.
 - Respeta los presupuestos de `scripts/check-bundle.mjs`: 40 KiB de JS bruto,
-  15 KiB de JS con gzip, 44 KiB de estimación inicial JS/CSS con gzip más el
-  mapa base y 64 KiB adicionales para el mapa de detalle. Registra los pesos
-  reales de la revisión. Separa la descarga inicial de la máscara de detalle;
-  un recurso de zoom diferido no debe contarse como una descarga inicial.
+  15 KiB de JS con gzip, 44 KiB de estimación inicial JS/CSS con gzip más los
+  mapas base y 64 KiB adicionales para los mapas de detalle. Registra los pesos
+  reales de la revisión. Separa la descarga inicial de las capas de detalle; un
+  recurso de zoom diferido no debe contarse como una descarga inicial.
 - Conserva los informes anteriores como históricos. Un rediseño necesita sus
   propias medidas de tamaño, arranque y respuesta de los controles.
 - Los informes de arranque comparan muestras frías por versión con SwiftShader.
@@ -108,18 +111,23 @@ resultado real del workflow y la web antes de afirmar que se ha publicado. Los
   topológica o legal. La geocodificación futura usará geometrías adecuadas.
 - Conserva el crédito y la licencia de Natural Earth. Las fuentes 1:110m y
   1:50m tienen 177 y 242 entidades; no son países visitados ni el total mundial.
-- Las máscaras son campos de distancia (SDF): rojo para tierra, verde para la
-  distancia a fronteras interiores y azul para el SDF de la unión de los tres
-  países de ejemplo. El azul no es un identificador por país ni proporciona una
-  geocodificación exacta; solo sustenta la visualización y el picking aproximado
-  de los tres ejemplos.
-- Mantén el mismo contrato de canales en la máscara inicial y la de detalle.
-  Evita formatos de textura que alteren los canales sin verificar el resultado.
+- `atlas-map.png` (1024 × 512, 1:110m) y `atlas-map-detail.png` (2048 × 1024,
+  1:50m) son PNG indexados de 4 bits con el SDF impar de tierra (`0..5`).
+  `atlas-ids.png` y `atlas-ids-detail.png` son PNG `R8` de escala de grises
+  con IDs canónicos `1..242` (`ESP=67`, `MEX=140`, `JPN=111`) consistentes
+  entre escalas, dilatación costera de 2 px y relleno oceánico determinista.
+- Al cargar un nivel, `textures.ts` deriva una textura `RG8` mipmapeada (tierra
+  SDF + máscara simétrica de fronteras interiores) y una LUT GPU `256×1`
+  `RGBA8` pre-mezclada con el color de tierra. Los IDs solo sustentan la
+  visualización y el picking aproximado del visor; no sustituyen un
+  geocodificador exacto.
+- Mantén el mismo contrato de canales e IDs entre el nivel inicial y el de
+  detalle. Evita formatos de textura que alteren los canales sin verificar el
+  resultado.
 - El globo usa una sola pasada WebGL. Mantén la generación y simplificación
   cartográfica fuera del trabajo de cada frame.
-- `atlas-map.png` es la máscara inicial 1024 × 512 de Natural Earth 1:110m.
-  `atlas-map-detail.png`, de 2048 × 1024 y Natural Earth 1:50m, se solicita al
-  acercarse. No la precargues antes de la primera vista por comodidad.
+- No precargues `atlas-map-detail.png` ni `atlas-ids-detail.png` antes de la
+  primera vista por comodidad.
 - Los PNG son recursos de visualización generados; las fuentes de Natural Earth
   quedan en `scripts/geo/` y no deben copiarse al directorio público.
 - Los eventos de pérdida/restauración de WebGL y el reintento deben liberar y

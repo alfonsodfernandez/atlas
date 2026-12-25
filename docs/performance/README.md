@@ -1,5 +1,38 @@
 # Rendimiento de ATLAS
 
+## IDs de país, LUT GPU y modularización del motor (Oleada 3)
+
+La medición del 25 de diciembre de 2026 corresponde a la rama
+`fase-1-arquitectura-oleada-3` sobre `f1c7b17`. Se separan las máscaras en tierra
+SDF indexada de 4 bits (`atlas-map*.png`) e IDs canónicos `R8` (`1..242`,
+`atlas-ids*.png`), se introduce una LUT GPU `256×1` `RGBA8` pre-mezclada en
+una sola pasada WebGL (eliminando las bounding boxes hardcodeadas de shader y
+picking), se desactiva el polyfill muerto de `modulePreload` y se modulariza el
+motor en `camera.ts`, `textures.ts`, `input.ts` y `GlobeRenderer.ts`.
+
+| Medida                              | Oleada 2 (`f1c7b17`) | Oleada 3 |
+| ----------------------------------- | -------------------: | -------: |
+| Descarga inicial estimada, bytes    |               40.254 |   40.853 |
+| Subrecursos decodificados, bytes    |               73.874 |   74.072 |
+| Subrecursos solicitados             |                    3 |        4 |
+| JavaScript de build, bytes          |               38.455 |   38.704 |
+| JavaScript de build con gzip, bytes |               14.636 |   15.355 |
+| CSS con gzip, bytes                 |                3.354 |    3.379 |
+| Mapas iniciales (tierra + IDs), B   |               22.264 |   22.119 |
+| Mapas diferidos (tierra + IDs), B   |               63.716 |   61.142 |
+| Muestra fría primer dibujo, ms      |                  313 |      343 |
+
+Los cuatro presupuestos del build permanecen verdes (`JS bruto 38.704 / 40.960`,
+`JS gzip 15.355 / 15.360`, `carga inicial 40.853 / 45.056` y
+`detalle combinado 61.142 / 65.536`). Ambos pares cartográficos reducen su peso
+frente a la Oleada 2 (`-145 B` en base y `-2.574 B` en detalle).
+[Informe de compilación](oleada-3-bundle.json).
+
+La muestra de arranque es una única ejecución fría con Chromium + SwiftShader,
+servidor local, 1280 × 850 a densidad 1 y movimiento reducido (2 tareas largas,
+258 ms acumulados, 4 subrecursos y 74.072 bytes decodificados). No mide FPS en
+hardware físico. [Muestra registrada](oleada-3-runtime.json).
+
 ## Calidad cartográfica y cámara adaptativa (Oleada 2)
 
 La medición del 25 de diciembre de 2026 corresponde a la rama
