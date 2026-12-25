@@ -1,0 +1,17 @@
+{
+  "measuredAt": "2026-12-25T17:41:38.316Z",
+  "url": "http://127.0.0.1:4173/atlas/",
+  "viewport": {
+    "width": 1280,
+    "height": 850,
+    "deviceScaleFactor": 1
+  },
+  "rendering": "Chromium + SwiftShader, cold browser, reduced motion, local static server",
+  "note": "Readiness markers measure application initialization; this is not a physical-device FPS benchmark.",
+  "globeReadyMs": 313,
+  "longTaskCount": 2,
+  "longTaskDurationMs": 228,
+  "javascriptDecodedBytes": 38455,
+  "resourceDecodedBytes": 73874,
+  "requestCount": 3
+}
