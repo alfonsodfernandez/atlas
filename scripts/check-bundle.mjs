@@ -68,6 +68,12 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
+try {
+  await stat(new URL('data/README.md', build));
+  throw new Error('El build publica data/README.md.');
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 const args = process.argv.slice(2);
 if (args.length > 0) {
   if (args[0] !== '--report' || args.length !== 2)
