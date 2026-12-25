@@ -111,6 +111,21 @@ a:focus-visible {
   outline: 0;
   border: 0;
 }
+.native-globe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+svg.i {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .globe-stage:focus,
 .globe-stage:focus-visible,
 .native-globe canvas:focus,

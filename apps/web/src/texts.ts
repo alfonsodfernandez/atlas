@@ -72,6 +72,7 @@ export const texts = {
       countries: [
         {
           code: 'ES',
+          id: 67,
           name: 'España',
           region: 'Europa',
           longitude: -3.7,
@@ -80,6 +81,7 @@ export const texts = {
         },
         {
           code: 'MX',
+          id: 140,
           name: 'México',
           region: 'América',
           longitude: -102,
@@ -88,6 +90,7 @@ export const texts = {
         },
         {
           code: 'JP',
+          id: 111,
           name: 'Japón',
           region: 'Asia',
           longitude: 138,
