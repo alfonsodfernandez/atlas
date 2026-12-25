@@ -3,6 +3,7 @@ import { createEarthMesh } from './geometry';
 import {
   angularDistance,
   cameraPose,
+  countryRange,
   describePosition,
   homeRange,
   lookAt,
@@ -170,5 +171,17 @@ describe('geometría y cámara WGS84', () => {
     expect(angularDistance(-3.7, 40.4, -3.7, 40.4)).toBeCloseTo(0, 10);
     expect(angularDistance(0, 0, 180, 0)).toBeCloseTo(Math.PI, 10);
     expect(angularDistance(-3.7, 40.4, 138, 36)).toBeGreaterThan(1.5);
+  });
+
+  it('calcula distancias adaptativas por país bajo el umbral del mapa de detalle', () => {
+    const spainDesktop = countryRange(14, 16 / 10);
+    const mexicoDesktop = countryRange(28, 16 / 10);
+    const spainMobile = countryRange(14, 390 / 844);
+    const mexicoMobile = countryRange(28, 390 / 844);
+    expect(spainDesktop).toBeGreaterThanOrEqual(0.42);
+    expect(mexicoDesktop).toBeGreaterThan(spainDesktop);
+    expect(spainMobile).toBeGreaterThan(spainDesktop);
+    expect(mexicoMobile).toBeLessThan(1.15);
+    expect(mexicoMobile).toBeLessThanOrEqual(1.08);
   });
 });
