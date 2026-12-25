@@ -1,5 +1,39 @@
 # Rendimiento de ATLAS
 
+## Rediseño editorial y pulido (Oleada 1)
+
+La medición del 25 de diciembre de 2026 corresponde a la rama
+`fase-1-pulido-oleada-1` sobre `4685a25`. Se sustituye la clase
+`GlobeRenderer` por una función fábrica con clausura (`createGlobeRenderer`),
+se compactan literales e identificadores internos GLSL en build y se mueven los
+símbolos SVG estáticos a `index.html`, manteniendo `texts.ts` como fuente única
+de textos y una sola pasada WebGL.
+
+| Medida                              | PR #8 (`4685a25`) | Oleada 1 |
+| ----------------------------------- | ----------------: | -------: |
+| Descarga inicial estimada, bytes    |            40.666 |   40.543 |
+| Subrecursos decodificados, bytes    |                 — |   73.496 |
+| Subrecursos solicitados             |                 3 |        3 |
+| JavaScript de build, bytes          |            40.957 |   37.432 |
+| JavaScript de build con gzip, bytes |            14.820 |   14.280 |
+| CSS con gzip, bytes                 |             2.937 |    3.354 |
+| Mapa inicial SDF, bytes             |            22.909 |   22.909 |
+| Mapa diferido SDF, bytes            |            65.459 |   65.459 |
+| Muestra fría primer dibujo, ms      |                 — |      333 |
+
+Los datos de PR #8 provienen del registro de CI de `4685a25` (`check:bundle`).
+La descarga inicial estimada baja frente a PR #8 y el JavaScript bruto recupera
+**3.528 bytes** de margen bajo el límite de 40 KiB (40.960 bytes). El límite del
+mapa diferido sigue siendo 64 KiB (65.536 bytes). El detalle no se solicita en
+el arranque y se excluye `public/data/README.md` de `apps/web/dist/`.
+[Informe de compilación](editorial-bundle.json).
+
+La muestra de arranque es una única ejecución fría con Chromium + SwiftShader,
+servidor local, 1280 × 850 a densidad 1 y movimiento reducido. Registró 2 tareas
+largas (246 ms acumulados), 3 subrecursos y 73.496 bytes decodificados. Estas
+cifras describen inicialización en GPU emulada, no FPS en hardware físico.
+[Muestra registrada](editorial-runtime.json).
+
 ## Rediseño del globo
 
 La comparación del 18 de noviembre de 2026 toma como referencia `e07fe9e`.

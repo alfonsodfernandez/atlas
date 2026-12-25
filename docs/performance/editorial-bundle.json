@@ -1,0 +1,31 @@
+{
+  "javascript": [
+    {
+      "name": "index-C82Strpz.js",
+      "bytes": 37432,
+      "gzipBytes": 14280
+    }
+  ],
+  "styles": [
+    {
+      "name": "index-CayukIkM.css",
+      "bytes": 13155,
+      "gzipBytes": 3354
+    }
+  ],
+  "javascriptBytes": 37432,
+  "javascriptGzipBytes": 14280,
+  "cssGzipBytes": 3354,
+  "maps": {
+    "atlas-map.png": 22909,
+    "atlas-map-detail.png": 65459
+  },
+  "detailMapBytes": 65459,
+  "initialPayloadGzipEstimateBytes": 40543,
+  "budgets": {
+    "javascriptBytes": 40960,
+    "javascriptGzipBytes": 15360,
+    "initialPayloadGzipEstimateBytes": 45056,
+    "detailMapBytes": 65536
+  }
+}
