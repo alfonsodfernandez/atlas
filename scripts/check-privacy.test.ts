@@ -147,6 +147,8 @@ describe('inspección de contenido', () => {
     'Semantic Location History/2022/enero.txt',
     'atlas.config.json',
     'data/archivo.zip',
+    'ruta.kml',
+    'traza.GPX',
   ])(
     'bloquea la ruta privada %s aunque el contenido parezca inocuo',
     (path) => {
@@ -154,10 +156,19 @@ describe('inspección de contenido', () => {
     },
   );
 
-  it('bloquea archivos comprimidos disfrazados y no imprime el contenido privado', () => {
-    expect(
-      inspectFile('respaldo.dat', Buffer.from([0x50, 0x4b, 0x03, 0x04])),
-    ).toBeDefined();
+  it.each([
+    ['zip', [0x50, 0x4b, 0x03, 0x04]],
+    ['gzip', [0x1f, 0x8b, 0x08]],
+    ['7z', [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]],
+    ['rar', [0x52, 0x61, 0x72, 0x21]],
+    ['bzip2', [0x42, 0x5a, 0x68]],
+    ['xz', [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]],
+    ['zstd', [0x28, 0xb5, 0x2f, 0xfd]],
+  ])('bloquea archivos comprimidos %s disfrazados', (_kind, magic) => {
+    expect(inspectFile('respaldo.dat', Buffer.from(magic))).toBeDefined();
+  });
+
+  it('no imprime contenido privado en el diagnóstico', () => {
     const issue = inspectFile('copia.json', bytes('{"latitudeE7":123456789}'));
     expect(JSON.stringify(issue)).not.toContain('123456789');
   });

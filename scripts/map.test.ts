@@ -94,7 +94,7 @@ const maps = [
     map: loadMap('atlas-map-detail.png'),
     width: 2048,
     height: 1024,
-    budget: 96 * 1024,
+    budget: 64 * 1024,
   },
 ];
 

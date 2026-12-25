@@ -94,10 +94,11 @@ mientras está activa la rotación. La animación se pausa cuando el visor no es
 visible y se respetan las preferencias de movimiento reducido. Los controles y
 paneles usan el DOM nativo.
 
-La primera vista descarga unos **39 KB** de recursos según la estimación de
-compilación. `npm run build` comprueba los límites de 40 KiB de JavaScript
-bruto, 15 KiB de JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para
-el mapa de detalle. [Mediciones y método](docs/performance/).
+La primera vista descarga unos **40 KB** de recursos (40.543 bytes estimados
+en compilación, con 37.432 bytes de JS bruto y 14.280 bytes con gzip).
+`npm run build` comprueba los límites de 40 KiB de JavaScript bruto, 15 KiB de
+JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para el mapa de detalle.
+[Mediciones y método](docs/performance/).
 
 ## Privacidad
 

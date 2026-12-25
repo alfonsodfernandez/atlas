@@ -4,6 +4,7 @@ export const texts = {
     pageTitle: 'Atlas · Explorador del mundo',
     skip: 'Saltar al globo',
     globeLabel: 'Globo terráqueo 3D',
+    canvasLabel: 'Globo terráqueo 3D de Atlas',
     globeInstructions:
       'Arrastra para girar, usa la rueda o un pellizco para acercarte. Con el globo enfocado, las flechas giran la vista, + y − cambian la distancia e Inicio vuelve al principio. Tab permite salir del globo.',
     controlsLabel: 'Controles del globo',
@@ -45,9 +46,23 @@ export const texts = {
       title: 'No se ha podido abrir el globo.',
       description: 'Vuelve a intentarlo o consulta la vista accesible.',
     },
+    errors: {
+      webgl:
+        'El globo necesita WebGL 2. Puedes reintentarlo o consultar la vista accesible.',
+      mapLoad: 'No se pudo cargar el mapa. Puedes volver a intentarlo.',
+      detailUnavailable:
+        'El detalle adicional no está disponible. Se mantiene el mapa base.',
+      contextLost:
+        'Se ha interrumpido el renderizado. Puedes volver a intentarlo.',
+      contextRestore:
+        'No se pudo recuperar el renderizado. Puedes volver a intentarlo.',
+      render: 'No se pudo dibujar el planeta. Puedes volver a intentarlo.',
+    },
     demoTrigger: '3 países · Ejemplo',
     demo: {
       title: 'Un ejemplo de Atlas',
+      count: '3 países',
+      badge: 'Ejemplo',
       intro:
         'España, México y Japón para probar el mapa. Son datos de ejemplo, no un historial personal.',
       toggle: 'Mostrar ejemplo',

@@ -108,9 +108,11 @@ resultado real del workflow y la web antes de afirmar que se ha publicado. Los
   topológica o legal. La geocodificación futura usará geometrías adecuadas.
 - Conserva el crédito y la licencia de Natural Earth. Las fuentes 1:110m y
   1:50m tienen 177 y 242 entidades; no son países visitados ni el total mundial.
-- Las máscaras usan rojo para tierra, verde para fronteras y azul para la unión
-  de los tres países de ejemplo. El azul no es un identificador por país ni
-  proporciona una operación de geocodificación o selección exacta.
+- Las máscaras son campos de distancia (SDF): rojo para tierra, verde para la
+  distancia a fronteras interiores y azul para el SDF de la unión de los tres
+  países de ejemplo. El azul no es un identificador por país ni proporciona una
+  geocodificación exacta; solo sustenta la visualización y el picking aproximado
+  de los tres ejemplos.
 - Mantén el mismo contrato de canales en la máscara inicial y la de detalle.
   Evita formatos de textura que alteren los canales sin verificar el resultado.
 - El globo usa una sola pasada WebGL. Mantén la generación y simplificación

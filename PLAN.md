@@ -133,11 +133,57 @@ Rama: `fase-1-atlas-globo-central`.
 - [x] Conservar una pasada WebGL y dibujo bajo demanda fuera de la rotación.
 - [x] Verificar diseño, legibilidad, controles y fronteras en escritorio y móvil.
 - [x] Registrar medidas y captura de esta revisión sin reutilizar resultados antiguos.
-- [ ] Confirmar CI y publicación.
+- [x] Confirmar CI y publicación:
+      [CI de `6594096`](https://github.com/alfonsodfernandez/atlas/actions/runs/44327023885)
+      y [Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/44327355141).
 
 **Criterio de cierre:** globo como escena principal, demostración claramente
 ficticia, controles funcionales, detalle progresivo probado y publicación
 verificada. Esto no completa las fases de datos personales.
+
+### Rediseño editorial con cartografía SDF — versión anterior
+
+Rama: `fase-1-rediseno-editorial`. Integrada mediante
+[PR #7](https://github.com/alfonsodfernandez/atlas/pull/7) (`2fe6c20`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/45039055071),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/45039185731)) y
+[PR #8](https://github.com/alfonsodfernandez/atlas/pull/8) (`4685a25`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/45075759319),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/45075906481)).
+
+- [x] Lienzo a pantalla completa, paleta editorial papel/tinta/terracota e índice
+      lateral de ejemplo (`ES`, `MX`, `JP`).
+- [x] Máscaras SDF con envoltura horizontal en el antimeridiano, renderizado
+      HiDPI, picking de ejemplo sobre el elipsoide, inercia, zoom al cursor y
+      vuelos en arco.
+- [x] Reconstrucción de fronteras interiores como _hairlines_ constantes en
+      espacio de pantalla y cierre en `40.957 B` de JS bruto (3 bytes de margen).
+
+### Pulido web — Oleada 1 (revisión actual)
+
+Rama: `fase-1-pulido-oleada-1`.
+
+- [x] Recuperar margen en el presupuesto JS (`40.957 B → 37.432 B`) con sprite
+      SVG en `index.html`, compactación GLSL en build y `createGlobeRenderer`
+      como función fábrica con clausura.
+- [x] Añadir favicon SVG inline (elimina el 404 de `/favicon.ico`), metadatos
+      Open Graph/Twitter, `<noscript>` accesible y política CSP en build.
+- [x] Versionar ambos mapas SDF por SHA-256 compartido entre preload y `fetch`,
+      añadir reintento diferido del mapa de detalle y aviso visible/accesible
+      ante fallo (`status-notice`).
+- [x] Centralizar textos en `texts.ts`, evitar tooltips pegados tras toque,
+      elevar objetivos táctiles móviles a 44 px (manteniendo 320 px sin
+      desbordamiento), cerrar `<dialog>` al pulsar fuera y sincronizar hover
+      bidireccional índice ↔ globo.
+- [x] Excluir `public/data/README.md` de `apps/web/dist/`, alinear Vite y el
+      límite de `map.test.ts` (64 KiB), reforzar `check-privacy.ts` (KML/GPX y
+      firmas 7z/RAR/bzip2/xz/zstd) y normalizar `ATLAS_BASE_PATH` en despliegue.
+- [x] Actualizar capturas reales, métricas en `docs/performance/` y documentación.
+- [ ] Confirmar CI y publicación.
+
+**Criterio de cierre:** margen de bundle recuperado, bugs visibles de producción
+resueltos, controles táctiles y de accesibilidad verificados y CI/publicación
+verdes. Las mejoras cartográficas de fronteras/islas quedan para la Oleada 2.
 
 ## Fase 2 — Datos
 
@@ -271,8 +317,9 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   preferencias de movimiento y se detiene al interactuar.
 - **Presupuestos y medidas:** hasta 40 KiB de JS bruto, 15 KiB de JS con gzip y
   44 KiB de estimación inicial JS/CSS con gzip más el mapa base; el detalle tiene
-  un límite separado de 64 KiB. Las máscaras pesan 18.277 y 51.920 bytes.
-  El rediseño estima 33.447 bytes de carga inicial. [Comparación](docs/performance/README.md).
+  un límite separado de 64 KiB. Las máscaras SDF pesan 22.909 y 65.459 bytes.
+  La Oleada 1 reduce el JS bruto a 37.432 bytes (14.280 gzip) y estima 40.543
+  bytes de carga inicial. [Comparación](docs/performance/README.md).
 - **Fases:** el trabajo actual sigue dentro del globo de Fase 1. Los parsers,
   datos, viajes y estadísticas de Fase 2 y siguientes no están implementados.
 - **Privacidad:** se mantienen el `.gitignore`, el hook del índice y el control
@@ -290,6 +337,21 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
   es necesario para desarrollar el motor.
+
+## Validación de la Oleada 1
+
+- `node scripts/prepare-map.mjs --check` reproduce `atlas-map.png` (22.909 B) y
+  `atlas-map-detail.png` (65.459 B) byte a byte.
+- `npm run check` y `npm run build` correctos. Pasan las 58 pruebas unitarias y
+  las 22 pruebas E2E en escritorio y emulación móvil.
+- Se verifican favicon inline, política CSP en build sin errores de consola ni
+  404, cierre de diálogo por fondo, hover bidireccional índice ↔ globo,
+  objetivos móviles ≥ 44 px sin tooltip pegado tras toque, ausencia de
+  desbordamiento a 320 px y aviso accesible ante HTTP 503 en el mapa de detalle.
+- `dist/data/README.md` queda excluido del build publicado y comprobado en
+  `check-bundle.mjs`. [Mediciones](docs/performance/README.md).
+- [Captura de escritorio](docs/images/globo-atlas.png) y
+  [captura móvil](docs/images/globo-atlas-movil.png) actualizadas.
 
 ## Validación del rediseño del globo
 
