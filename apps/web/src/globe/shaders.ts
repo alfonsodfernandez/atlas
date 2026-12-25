@@ -36,51 +36,36 @@ out vec4 outColor;
 void main() {
   vec3 mask = texture(uMap, vUv).rgb;
 
-  // Tierra y costa reconstruidas desde el SDF del canal rojo.
+  // Tierra y costa reconstruidas desde el SDF impar del canal rojo.
   float landWidth = fwidth(mask.r);
-  float landAa = clamp(landWidth * 0.78, 0.004, 0.14);
+  float landAa = clamp(landWidth * 0.75, 0.003, 0.14);
   float land = smoothstep(0.5 - landAa, 0.5 + landAa, mask.r);
-  float coast = (1.0 - smoothstep(landAa * 0.25, landAa * 1.35, abs(mask.r - 0.5)))
-    * smoothstep(0.001, 0.012, landWidth);
+  float coast = 1.0 - smoothstep(landAa * 0.25, landAa * 1.35, abs(mask.r - 0.5));
 
   // Unión de países de ejemplo (ESP, MEX, JPN) en el canal azul.
   float demoWidth = fwidth(mask.b);
-  float demoAa = clamp(demoWidth * 0.78, 0.004, 0.14);
+  float demoAa = clamp(demoWidth * 0.75, 0.003, 0.14);
   float demo = uDemo ? min(land, smoothstep(0.5 - demoAa, 0.5 + demoAa, mask.b)) : 0.0;
   float demoEdge = uDemo && uBorders
-    ? (1.0 - smoothstep(demoAa * 0.2, demoAa * 1.2, abs(mask.b - 0.5)))
-      * smoothstep(0.001, 0.012, demoWidth)
-      * land
+    ? (1.0 - smoothstep(demoAa * 0.25, demoAa * 1.35, abs(mask.b - 0.5))) * land
     : 0.0;
 
-  // Fronteras interiores reconstruidas desde el campo de distancia verde.
+  // Fronteras interiores continuas a partir de una sola muestra uniforme.
   vec3 normal = normalize(vNormal);
   float texelsPerPixel = clamp(
     length(fwidth(normal)) * float(textureSize(uMap, 0).x) * 0.159155,
     0.015,
     4.0
   );
-  float borderAvg = 0.0;
-  float borderGrad = 1.0;
-  if (uBorders && land > 0.01 && texelsPerPixel < 1.1 && mask.g > 0.01) {
-    vec2 stepUv = 0.65 / vec2(textureSize(uMap, 0));
-    float g0 = texture(uMap, vUv + stepUv).g;
-    float g1 = texture(uMap, vUv + vec2(-stepUv.x, stepUv.y)).g;
-    float g2 = texture(uMap, vUv + vec2(stepUv.x, -stepUv.y)).g;
-    float g3 = texture(uMap, vUv - stepUv).g;
-    borderAvg = (g0 + g1 + g2 + g3) * 0.25;
-    borderGrad = length(vec2(g0 + g2 - g1 - g3, g0 + g1 - g2 - g3));
-  }
-  float gradWidth = max(fwidth(borderGrad), 0.008);
-  float ridge = (1.0 - smoothstep(gradWidth * 0.45, gradWidth * 1.85, borderGrad))
-    * smoothstep(0.12, 0.3, borderAvg);
-  float overviewBorder = smoothstep(0.22, 0.5, mask.g);
+  float borderLo = mix(0.60, 0.44, smoothstep(0.30, 1.05, texelsPerPixel));
+  float borderAa = clamp(fwidth(mask.g) * 0.7, 0.035, 0.16);
+  float interiorBorder = smoothstep(borderLo - borderAa, borderLo + borderAa, mask.g);
   float borders = uBorders
     ? max(
         demoEdge,
-        mix(ridge, overviewBorder, smoothstep(0.55, 1.1, texelsPerPixel))
+        interiorBorder
           * land
-          * (uDemo ? smoothstep(0.06, 0.24, abs(mask.b - 0.5)) : 1.0)
+          * (uDemo ? smoothstep(0.28, 0.48, abs(mask.b - 0.5)) : 1.0)
       )
     : 0.0;
 
@@ -105,7 +90,7 @@ void main() {
   vec3 color = mix(vec3(0.845, 0.872, 0.87), vec3(0.54, 0.59, 0.58), graticule);
   color = mix(color, vec3(0.928, 0.91, 0.868), land);
   color = mix(color, mix(vec3(0.773, 0.373, 0.243), vec3(0.675, 0.285, 0.168), hovered), demo);
-  color = mix(color, vec3(0.24, 0.27, 0.25), borders * 0.5);
+  color = mix(color, vec3(0.24, 0.27, 0.25), borders * 0.46);
   color = mix(color, vec3(0.2, 0.23, 0.21), coast * 0.62);
 
   outColor = vec4(

@@ -3,7 +3,12 @@ export interface GlobeHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   tilt: () => void;
-  goTo: (longitude: number, latitude: number, range?: number) => void;
+  goTo: (
+    longitude: number,
+    latitude: number,
+    range?: number,
+    span?: number,
+  ) => void;
   /** -1/1: left/right; -2/2: up/down. */
   rotate: (direction: number) => void;
   setAutoRotate: (value: boolean) => void;
@@ -27,5 +32,5 @@ export interface GlobeProps {
   onInteraction: () => void;
   onStatus: (status: GlobeStatus) => void;
   onHoverCountry?: (code: string | null) => void;
-  onSelectCountry?: (code: string) => void;
+  onSelectCountry?: (code: string | null) => void;
 }

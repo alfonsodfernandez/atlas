@@ -5,8 +5,8 @@ import { POLAR_RATIO } from './math';
 describe('malla terrestre', () => {
   it('genera una malla cerrada sobre WGS84 con índices válidos', () => {
     const { vertices, indices } = createEarthMesh();
-    expect(vertices.length / 8).toBeLessThan(2_200);
-    expect(indices.length / 3).toBeLessThan(4_100);
+    expect(vertices.length / 8).toBeLessThan(5_000);
+    expect(indices.length / 3).toBeLessThan(10_000);
     for (const index of indices)
       expect(index).toBeLessThan(vertices.length / 8);
     for (let i = 0; i < vertices.length; i += 8) {

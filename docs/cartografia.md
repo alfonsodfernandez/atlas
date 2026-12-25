@@ -38,20 +38,22 @@ y campo de distancia sin signo para fronteras) con envoltura horizontal en el
 antimeridiano (±180°). El polo sur conserva el relleno antártico de la fuente.
 
 Los PNG indexados usan hasta 256 entradas y 8 bits por píxel con canales
-independientes: rojo para el SDF de tierra, verde para la distancia a fronteras
-interiores y azul para el SDF de los países de ejemplo (acotado al SDF de tierra
-para alinear costas y relleno sin escalonamiento). En el shader de fragmentos de
-WebGL 2, la reconstrucción analítica con `fwidth()` dibuja costas, fronteras,
-retícula sutil y el relleno terracota nítidos a cualquier nivel de zoom en una
-sola pasada.
+independientes cuantizados en niveles `5/4/5` (`LAND_SPREAD = BORDER_SPREAD =
+0.72`): rojo para el SDF de tierra (`0, 51, 102, 153, 204, 255`, sin mesetas en
+`0.5`), verde para la distancia a fronteras interiores (`0, 64, 128, 191, 255`,
+combinando distancia mínima y media para crestas continuas) y azul para el SDF
+de los países de ejemplo (acotado al SDF de tierra para alinear costas y relleno
+sin escalonamiento). En el shader de fragmentos de WebGL 2, una única lectura
+uniforme `texture()` reconstruye costas, fronteras continuas, retícula sutil y
+el relleno terracota en una sola pasada sin ramas no uniformes.
 
 La máscara azul marca únicamente `ESP`, `MEX` y `JPN`: España, México y Japón.
 Es una demostración sintética de la interfaz, no el historial del propietario.
 
 | Archivo                | Dimensiones | Fuente             | Bytes  | Uso                       |
 | ---------------------- | ----------- | ------------------ | ------ | ------------------------- |
-| `atlas-map.png`        | 1024 × 512  | Natural Earth 110m | 22.909 | Carga inicial             |
-| `atlas-map-detail.png` | 2048 × 1024 | Natural Earth 50m  | 65.459 | Carga diferida al acercar |
+| `atlas-map.png`        | 1024 × 512  | Natural Earth 110m | 22.264 | Carga inicial             |
+| `atlas-map-detail.png` | 2048 × 1024 | Natural Earth 50m  | 63.716 | Carga diferida al acercar |
 
 La versión detallada conserva islas y trazados que no aparecen en el mapa
 mundial de 110m. Su mayor resolución y los campos de distancia mantienen costas,
@@ -68,6 +70,6 @@ La regeneración habitual es local y no hace peticiones de red. El script verifi
 los hashes de las fuentes compactas antes de procesarlas.
 
 - SHA-256 de `atlas-map.png`:
-  `a57e18ece9400f89dcd442753de73ce018107ee158bc6cddb012d808ec98972f`.
+  `d17038cbc51810f296cce8b6b2d52c4cdc613b697a05cb0a8fd9f7591e8ac5e3`.
 - SHA-256 de `atlas-map-detail.png`:
-  `fae616c491b5e2a6fe65b5f17166a0bec64f605141e87cd863c0f9b6140dc2c3`.
+  `8e7ffa64e496ecd163fdc4927fa9e85662a4932a71a26454cc6cfee0c18df009`.

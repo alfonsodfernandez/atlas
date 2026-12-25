@@ -1,8 +1,8 @@
 import { ECCENTRICITY_SQUARED, POLAR_RATIO, radians } from './math';
 
 export function createEarthMesh(
-  longitudes = 64,
-  latitudes = 32,
+  longitudes = 96,
+  latitudes = 48,
 ): { vertices: Float32Array; indices: Uint16Array } {
   if (
     !Number.isInteger(longitudes) ||

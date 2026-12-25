@@ -70,9 +70,10 @@ instrucciones, la privacidad y la alternativa accesible. Si WebGL no está
 disponible, la información y el reintento siguen siendo accesibles.
 
 La primera vista carga una máscara SDF local de 1024 × 512 píxeles derivada de
-Natural Earth 1:110m (22.909 bytes). Al acercarte, el visor solicita una máscara
-SDF adicional de 2048 × 1024 procedente de la fuente 1:50m (65.459 bytes) para
-reconstruir costas, fronteras y el relleno de ejemplo con nitidez analítica.
+Natural Earth 1:110m (22.264 bytes). Al acercarte, el visor solicita una máscara
+SDF adicional de 2048 × 1024 procedente de la fuente 1:50m (63.716 bytes) para
+reconstruir costas, fronteras continuas y el relleno de ejemplo con una única
+lectura uniforme en GPU.
 Los polígonos se procesan al generar los recursos; el navegador utiliza los PNG.
 [Procedencia, licencia y generación](docs/cartografia.md).
 
@@ -94,8 +95,8 @@ mientras está activa la rotación. La animación se pausa cuando el visor no es
 visible y se respetan las preferencias de movimiento reducido. Los controles y
 paneles usan el DOM nativo.
 
-La primera vista descarga unos **40 KB** de recursos (40.543 bytes estimados
-en compilación, con 37.432 bytes de JS bruto y 14.280 bytes con gzip).
+La primera vista descarga unos **40 KB** de recursos (40.254 bytes estimados
+en compilación, con 38.455 bytes de JS bruto y 14.636 bytes con gzip).
 `npm run build` comprueba los límites de 40 KiB de JavaScript bruto, 15 KiB de
 JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para el mapa de detalle.
 [Mediciones y método](docs/performance/).

@@ -283,6 +283,12 @@ export function mountAtlas(root: HTMLElement): () => void {
     if (restoreFocus) returnFocus?.focus({ preventScroll: true });
     returnFocus = null;
   };
+  const clearSelection = (): void => {
+    if (!activeCountry) return;
+    activeCountry = null;
+    setText(selectionNode, '');
+    syncIndexState();
+  };
   const selectCountry = (code: string, focusStage = true): void => {
     const country = copy.demo.countries.find((item) => item.code === code);
     if (!country || !renderer || status.state !== 'ready') return;
@@ -295,7 +301,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     if (dialog.open) closeDialog(false);
     if (focusStage) stage.focus({ preventScroll: true });
     stopRotation();
-    renderer.goTo(country.longitude, country.latitude);
+    renderer.goTo(country.longitude, country.latitude, undefined, country.span);
     setText(selectionNode, `${country.name}. ${copy.demo.selected}.`);
     syncIndexState();
   };
@@ -321,9 +327,10 @@ export function mountAtlas(root: HTMLElement): () => void {
           hoveredCountry = code;
           syncIndexState();
         },
-        onSelectCountry: (code: string) => {
+        onSelectCountry: (code: string | null) => {
           if (disposed || ownGeneration !== generation) return;
-          selectCountry(code, false);
+          if (code) selectCountry(code, false);
+          else clearSelection();
         },
       });
     } catch {
@@ -408,6 +415,41 @@ export function mountAtlas(root: HTMLElement): () => void {
       )
         return;
       const key = event.key;
+      if (key === 'Escape') {
+        if (tooltip.hidden && activeCountry) {
+          event.preventDefault();
+          clearSelection();
+        }
+        return;
+      }
+      if (key === '?') {
+        event.preventDefault();
+        openDialog('help', stage);
+        return;
+      }
+      if (key === ' ') {
+        event.preventDefault();
+        if (!reducedMotion) {
+          autoRotate = !autoRotate;
+          renderer.setAutoRotate(autoRotate);
+          updateControls();
+        }
+        return;
+      }
+      if (key === 'f' || key === 'F') {
+        event.preventDefault();
+        stopRotation();
+        bordersVisible = !bordersVisible;
+        renderer.setBordersVisible(bordersVisible);
+        updateControls();
+        return;
+      }
+      if (key === 't' || key === 'T') {
+        event.preventDefault();
+        stopRotation();
+        renderer.tilt();
+        return;
+      }
       if (
         ![
           'ArrowLeft',
@@ -426,9 +468,8 @@ export function mountAtlas(root: HTMLElement): () => void {
       event.preventDefault();
       stopRotation();
       if (key === 'Home') {
-        activeCountry = null;
+        clearSelection();
         renderer.home();
-        syncIndexState();
       } else if (key === '+' || key === '=') renderer.zoomIn();
       else if (key === '-' || key === '−' || key === '_') renderer.zoomOut();
       else

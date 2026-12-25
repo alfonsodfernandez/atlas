@@ -1,5 +1,37 @@
 # Rendimiento de ATLAS
 
+## Calidad cartográfica y cámara adaptativa (Oleada 2)
+
+La medición del 25 de diciembre de 2026 corresponde a la rama
+`fase-1-pulido-oleada-2` sobre `7c4894f`. Se regeneran ambas máscaras SDF con
+cuantización impar `5/4/5` (sin mesetas `0.5` ni islas cuadradas), se simplifica
+el fragment shader a una sola lectura uniforme `texture()` con fronteras
+continuas, se amplía la malla a `96 × 48`, se añade picking nativo empaquetado
+a 1 bit y se incorporan `countryRange`, `near` dinámico, arrastre anclado, doble
+clic, deselección y atajos de teclado.
+
+| Medida                              | Oleada 1 (`7c4894f`) | Oleada 2 |
+| ----------------------------------- | -------------------: | -------: |
+| Descarga inicial estimada, bytes    |               40.543 |   40.254 |
+| Subrecursos decodificados, bytes    |               73.496 |   73.874 |
+| Subrecursos solicitados             |                    3 |        3 |
+| JavaScript de build, bytes          |               37.432 |   38.455 |
+| JavaScript de build con gzip, bytes |               14.280 |   14.636 |
+| CSS con gzip, bytes                 |                3.354 |    3.354 |
+| Mapa inicial SDF, bytes             |               22.909 |   22.264 |
+| Mapa diferido SDF, bytes            |               65.459 |   63.716 |
+| Muestra fría primer dibujo, ms      |                  333 |      313 |
+
+La descarga inicial estimada baja **289 bytes** frente a la Oleada 1 y ambos
+mapas SDF ganan margen (`2.312 B` en base y `1.820 B` en detalle). El JS bruto
+conserva **2.505 bytes** de margen bajo 40 KiB.
+[Informe de compilación](oleada-2-bundle.json).
+
+La muestra de arranque es una única ejecución fría con Chromium + SwiftShader,
+servidor local, 1280 × 850 a densidad 1 y movimiento reducido (2 tareas largas,
+228 ms acumulados, 3 subrecursos y 73.874 bytes decodificados). No mide FPS en
+hardware físico. [Muestra registrada](oleada-2-runtime.json).
+
 ## Rediseño editorial y pulido (Oleada 1)
 
 La medición del 25 de diciembre de 2026 corresponde a la rama

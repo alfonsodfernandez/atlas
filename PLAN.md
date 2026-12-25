@@ -159,9 +159,12 @@ Rama: `fase-1-rediseno-editorial`. Integrada mediante
 - [x] Reconstrucción de fronteras interiores como _hairlines_ constantes en
       espacio de pantalla y cierre en `40.957 B` de JS bruto (3 bytes de margen).
 
-### Pulido web — Oleada 1 (revisión actual)
+### Pulido web — Oleada 1 — versión anterior
 
-Rama: `fase-1-pulido-oleada-1`.
+Rama: `fase-1-pulido-oleada-1`. Integrada mediante
+[PR #9](https://github.com/alfonsodfernandez/atlas/pull/9) (`7c4894f`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/51822568319),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/51822793840)).
 
 - [x] Recuperar margen en el presupuesto JS (`40.957 B → 37.432 B`) con sprite
       SVG en `index.html`, compactación GLSL en build y `createGlobeRenderer`
@@ -179,11 +182,36 @@ Rama: `fase-1-pulido-oleada-1`.
       límite de `map.test.ts` (64 KiB), reforzar `check-privacy.ts` (KML/GPX y
       firmas 7z/RAR/bzip2/xz/zstd) y normalizar `ATLAS_BASE_PATH` en despliegue.
 - [x] Actualizar capturas reales, métricas en `docs/performance/` y documentación.
-- [ ] Confirmar CI y publicación.
+- [x] Confirmar CI y publicación verificadas (HTTP 200 con favicon inline y CSP).
 
 **Criterio de cierre:** margen de bundle recuperado, bugs visibles de producción
 resueltos, controles táctiles y de accesibilidad verificados y CI/publicación
-verdes. Las mejoras cartográficas de fronteras/islas quedan para la Oleada 2.
+verdes.
+
+### Calidad cartográfica y cámara adaptativa — Oleada 2 (revisión actual)
+
+Rama: `fase-1-pulido-oleada-2`.
+
+- [x] Regenerar máscaras SDF con cuantización impar `5/4/5` y distancia de
+      frontera combinada (mínimo + media), eliminando islas cuadradas y mesetas
+      `0.5` (`22.264 B` base / `63.716 B` detalle).
+- [x] Simplificar el fragment shader a una sola lectura uniforme `texture()`
+      sin ramas no uniformes, con fronteras interiores continuas y trazo único
+      en países resaltados al hacer zoom.
+- [x] Subir la malla por defecto a `96 × 48` y calcular el plano `near` dinámico.
+- [x] Activar picking a resolución nativa empaquetado a 1 bit (preserva islas
+      pequeñas como Canarias y Baleares).
+- [x] Añadir arrastre anclado al cursor (respaldo `cos(lat)`), doble clic para
+      zoom suave, paso de teclado adaptativo al zoom, encuadre adaptativo
+      `countryRange`, deselección al clicar fuera o pulsar `Escape`, y atajos
+      `Espacio`, `F`, `T` y `?`.
+- [x] Actualizar `docs/cartografia.md`, capturas reales y métricas en
+      `docs/performance/`.
+- [ ] Confirmar CI y publicación.
+
+**Criterio de cierre:** costas e islas pequeñas suaves, fronteras continuas en
+una sola pasada WebGL uniforme, picking funcional en Canarias, cámara adaptativa
+probada y CI/publicación verificadas.
 
 ## Fase 2 — Datos
 
@@ -317,8 +345,8 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   preferencias de movimiento y se detiene al interactuar.
 - **Presupuestos y medidas:** hasta 40 KiB de JS bruto, 15 KiB de JS con gzip y
   44 KiB de estimación inicial JS/CSS con gzip más el mapa base; el detalle tiene
-  un límite separado de 64 KiB. Las máscaras SDF pesan 22.909 y 65.459 bytes.
-  La Oleada 1 reduce el JS bruto a 37.432 bytes (14.280 gzip) y estima 40.543
+  un límite separado de 64 KiB. Las máscaras SDF pesan 22.264 y 63.716 bytes.
+  La Oleada 2 registra 38.455 bytes de JS bruto (14.636 gzip) y estima 40.254
   bytes de carga inicial. [Comparación](docs/performance/README.md).
 - **Fases:** el trabajo actual sigue dentro del globo de Fase 1. Los parsers,
   datos, viajes y estadísticas de Fase 2 y siguientes no están implementados.
@@ -337,6 +365,20 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
   es necesario para desarrollar el motor.
+
+## Validación de la Oleada 2
+
+- `node scripts/prepare-map.mjs --check` reproduce `atlas-map.png` (22.264 B) y
+  `atlas-map-detail.png` (63.716 B) byte a byte.
+- `npm run check` y `npm run build` correctos. Pasan las 59 pruebas unitarias y
+  las 24 pruebas E2E en escritorio y emulación móvil.
+- Se verifican visualmente en escritorio, móvil y zoom de España/Canarias las
+  costas suaves, islas sin bloques cuadrados, fronteras interiores continuas y
+  trazo único en España–Portugal/Francia.
+- Se verifican picking en Tenerife, atajos `F`, `T`, `?`, `Escape` y doble clic.
+- [Mediciones](docs/performance/README.md),
+  [captura de escritorio](docs/images/globo-atlas.png) y
+  [captura móvil](docs/images/globo-atlas-movil.png).
 
 ## Validación de la Oleada 1
 

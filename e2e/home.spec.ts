@@ -954,3 +954,76 @@ test('si el mapa de detalle responde 503 se mantiene el mapa base y se muestra u
   await expect(globeEngine(page)).toHaveAttribute('data-map-detail', 'base');
   expect(errors).toEqual([]);
 });
+
+test('atajos de teclado, doble clic y picking en Canarias funcionan en la Oleada 2', async ({
+  page,
+}, testInfo) => {
+  const assertRuntime = observeRuntime(page);
+  if (!testInfo.project.name.startsWith('mobile')) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForScene(page);
+
+  const stage = globeStage(page);
+  const borders = page.getByRole('switch', { name: 'Fronteras', exact: true });
+  await stage.focus();
+  await page.keyboard.press('f');
+  await expect(borders).not.toBeChecked();
+  await page.keyboard.press('f');
+  await expect(borders).toBeChecked();
+
+  const initialPitch = await cameraValue(page, 'data-camera-pitch');
+  await page.keyboard.press('t');
+  await expect
+    .poll(() => cameraValue(page, 'data-camera-pitch'))
+    .not.toBe(initialPitch);
+  await page.keyboard.press('t');
+  await expect
+    .poll(() => cameraValue(page, 'data-camera-pitch'))
+    .toBe(initialPitch);
+
+  await page.keyboard.press('?');
+  const help = page.getByRole('dialog', { name: 'Cómo explorar', exact: true });
+  await expect(help).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(help).not.toBeVisible();
+
+  const canvas = globeEngine(page).locator('canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('El lienzo no tiene dimensiones visibles.');
+  const beforeDbl = await cameraValue(page, 'data-camera-height');
+  await page.mouse.dblclick(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height / 2,
+  );
+  await expect
+    .poll(() => cameraValue(page, 'data-camera-height'))
+    .toBeLessThan(beforeDbl);
+
+  if (!testInfo.project.name.startsWith('mobile')) {
+    const spain = page.locator('[data-index-country="ES"]');
+    await spain.click();
+    await expect(spain).toHaveClass(/is-active/);
+    await expect(globeEngine(page)).toHaveAttribute(
+      'data-map-detail',
+      'detail',
+      { timeout: 15_000 },
+    );
+    await stage.focus();
+    await page.keyboard.press('Escape');
+    await expect(spain).not.toHaveClass(/is-active/);
+
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowLeft');
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowDown');
+    await page.mouse.move(595, 425);
+    await expect(globeEngine(page)).toHaveAttribute(
+      'data-hovered-country',
+      'ES',
+    );
+    await expect(page.getByTestId('hover-readout')).toContainText('España');
+  }
+
+  assertRuntime();
+});
