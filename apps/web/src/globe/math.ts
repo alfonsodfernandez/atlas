@@ -199,6 +199,12 @@ export function homeRange(aspect: number): number {
   );
 }
 
+export function countryRange(spanDegrees: number, aspect: number): number {
+  const halfChord = Math.sin(radians(clamp(spanDegrees, 4, 90) * 0.5));
+  const tanHalfFov = Math.tan(radians(22.5)) * Math.min(1, aspect);
+  return clamp((halfChord / Math.max(tanHalfFov, 0.08)) * 1.45, 0.42, 1.08);
+}
+
 export interface GeoPoint {
   longitude: number;
   latitude: number;

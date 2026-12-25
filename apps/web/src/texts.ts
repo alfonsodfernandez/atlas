@@ -33,7 +33,7 @@ export const texts = {
       help: 'Ayuda y privacidad',
       demo: 'Explorar los tres países de ejemplo',
     },
-    keyboardHint: 'Flechas para girar · + / − para acercar',
+    keyboardHint: 'Flechas · +/− zoom · F fronteras · T inclinar',
     attributionsLabel: 'Fuente de la cartografía',
     cartographyCredit: 'Natural Earth',
     cartographyNote: 'Cartografía simplificada',
@@ -76,6 +76,7 @@ export const texts = {
           region: 'Europa',
           longitude: -3.7,
           latitude: 40.4,
+          span: 14,
         },
         {
           code: 'MX',
@@ -83,6 +84,7 @@ export const texts = {
           region: 'América',
           longitude: -102,
           latitude: 23.6,
+          span: 28,
         },
         {
           code: 'JP',
@@ -90,6 +92,7 @@ export const texts = {
           region: 'Asia',
           longitude: 138,
           latitude: 36,
+          span: 20,
         },
       ],
     },
@@ -101,7 +104,7 @@ export const texts = {
         {
           title: 'Ratón',
           description:
-            'Arrastra para girar y usa la rueda para acercarte. El botón central permite inclinar la vista.',
+            'Arrastra para girar, haz doble clic o usa la rueda para acercarte. El botón central permite inclinar la vista.',
         },
         {
           title: 'Pantalla táctil',
@@ -111,7 +114,7 @@ export const texts = {
         {
           title: 'Teclado',
           description:
-            'Enfoca el globo y usa las flechas, + y −. Inicio recupera la vista inicial. Tab te lleva a los controles.',
+            'Enfoca el globo y usa flechas, + y −, F (fronteras), T (inclinación), Espacio (rotación), Esc (soltar selección) o Inicio. Tab lleva a los controles y ? abre esta ayuda.',
         },
       ],
     },

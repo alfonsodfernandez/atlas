@@ -3,6 +3,7 @@ import {
   angularDistance,
   cameraPose,
   clamp,
+  countryRange,
   degrees,
   describePosition,
   homeRange,
@@ -10,6 +11,7 @@ import {
   multiply,
   perspective,
   pickEllipsoid,
+  radians,
   wrapLongitude,
   type CameraPose,
   type GeoPoint,
@@ -62,8 +64,6 @@ const AUTO_FRAME_INTERVAL = 1000 / 30;
 const HOME_LONGITUDE = -3;
 const HOME_LATITUDE = 34;
 const DETAIL_RANGE = 1.15;
-const PICK_W = 512;
-const PICK_H = 256;
 
 const HOVER_ID: Record<string, number> = { ES: 1, MX: 2, JP: 3 };
 
@@ -122,6 +122,8 @@ export default function createGlobeRenderer(
   let activeMap: MapSource | null = null;
   let pendingMap: MapSource | null = null;
   let pickMask: Uint8Array | null = null;
+  let pickW = 0;
+  let pickH = 0;
   let hover: string | null = null;
   let uploading = false;
   let detailFetching = false;
@@ -278,17 +280,27 @@ export default function createGlobeRenderer(
 
   const extractPickMask = (bitmap: ImageBitmap): void => {
     try {
+      const w = bitmap.width;
+      const h = bitmap.height;
       const c = document.createElement('canvas');
-      c.width = PICK_W;
-      c.height = PICK_H;
+      c.width = w;
+      c.height = h;
       const ctx = c.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
-      ctx.drawImage(bitmap, 0, 0, PICK_W, PICK_H);
-      const rgba = ctx.getImageData(0, 0, PICK_W, PICK_H).data;
-      const mask = pickMask ?? new Uint8Array(PICK_W * PICK_H);
-      for (let i = 0; i < mask.length; i += 1)
-        mask[i] = rgba[i * 4 + 2]! >= 120 ? 1 : 0;
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const rgba = ctx.getImageData(0, 0, w, h).data;
+      const total = w * h;
+      const byteLen = Math.ceil(total / 8);
+      const mask =
+        pickMask && pickMask.length === byteLen
+          ? pickMask.fill(0)
+          : new Uint8Array(byteLen);
+      for (let i = 0; i < total; i += 1) {
+        if (rgba[i * 4 + 2]! >= 128) mask[i >> 3]! |= 1 << (i & 7);
+      }
       pickMask = mask;
+      pickW = w;
+      pickH = h;
     } catch {
       /* picking degrades gracefully */
     }
@@ -307,16 +319,18 @@ export default function createGlobeRenderer(
   };
 
   const demoAt = (p: GeoPoint | null): string | null => {
-    if (!p || !demoVisible || !pickMask) return null;
+    if (!p || !demoVisible || !pickMask || pickW === 0 || pickH === 0)
+      return null;
     const x =
-      Math.floor(((((p.longitude + 180) % 360) + 360) % 360) * (PICK_W / 360)) %
-      PICK_W;
+      Math.floor(((((p.longitude + 180) % 360) + 360) % 360) * (pickW / 360)) %
+      pickW;
     const y = clamp(
-      Math.floor(((90 - p.latitude) * PICK_H) / 180),
+      Math.floor(((90 - p.latitude) * pickH) / 180),
       0,
-      PICK_H - 1,
+      pickH - 1,
     );
-    return pickMask[y * PICK_W + x]
+    const i = y * pickW + x;
+    return (pickMask[i >> 3]! & (1 << (i & 7))) !== 0
       ? classifyDemoCountry(p.longitude, p.latitude)
       : null;
   };
@@ -578,7 +592,12 @@ export default function createGlobeRenderer(
       canvas.height = height;
     }
     if (!lost) gl?.viewport(0, 0, width, height);
-    perspective(projection, cssWidth / cssHeight, 0.000001, MAX_RANGE + 4);
+    perspective(
+      projection,
+      cssWidth / cssHeight,
+      Math.max(0.01, orbit.range * 0.05),
+      orbit.range + 3,
+    );
     if (!moved) {
       const range = homeRange(cssWidth / cssHeight);
       if (anim) anim.target.range = range;
@@ -618,6 +637,12 @@ export default function createGlobeRenderer(
     const graphics = gpu;
     if (!context || !graphics || context.isContextLost()) return;
     const nextPose = cameraPose(orbit, pose);
+    perspective(
+      projection,
+      cssWidth / cssHeight,
+      Math.max(0.01, orbit.range * 0.05),
+      orbit.range + 3,
+    );
     lookAt(view, nextPose.eye, nextPose.target, nextPose.up);
     multiply(mvp, projection, view);
     context.clear(context.COLOR_BUFFER_BIT);
@@ -802,9 +827,27 @@ export default function createGlobeRenderer(
         vx = 0;
         vy = 0;
       } else {
-        const scale = Math.max(0.001, Math.min(1, orbit.range / 3));
-        const dLon = -dx * 0.3 * scale;
-        const dLat = dy * 0.25 * scale;
+        const before = pickAt(previous.x, previous.y, pickA);
+        const after = before
+          ? pickAt(event.clientX, event.clientY, pickB)
+          : null;
+        const rawLon =
+          before && after
+            ? wrapLongitude(before.longitude - after.longitude)
+            : 0;
+        const rawLat = before && after ? before.latitude - after.latitude : 0;
+        let dLon: number;
+        let dLat: number;
+        if (before && after && Math.abs(rawLon) < 25 && Math.abs(rawLat) < 25) {
+          dLon = rawLon;
+          dLat = rawLat;
+        } else {
+          const scale = Math.max(0.001, Math.min(1, orbit.range / 3));
+          dLon =
+            (-dx * 0.3 * scale) /
+            Math.max(0.25, Math.cos(radians(orbit.latitude)));
+          dLat = dy * 0.25 * scale;
+        }
         orbit.longitude = wrapLongitude(orbit.longitude + dLon);
         orbit.latitude = clamp(orbit.latitude + dLat, -85, 85);
         const now = performance.now();
@@ -832,10 +875,13 @@ export default function createGlobeRenderer(
       if (wasSingleTap && ready) {
         vx = 0;
         vy = 0;
-        const country = demoAt(pickAt(event.clientX, event.clientY, pickA));
+        const hit = pickAt(event.clientX, event.clientY, pickA);
+        const country = demoAt(hit);
         if (country) {
           setHover(country);
           options.onSelectCountry?.(country);
+        } else if (hit) {
+          options.onSelectCountry?.(null);
         }
       } else if (pointers.size === 0 && performance.now() - dragAt > 80) {
         vx = 0;
@@ -860,6 +906,23 @@ export default function createGlobeRenderer(
     listen(canvas, 'pointercancel', pointerUp as EventListener);
     listen(canvas, 'lostpointercapture', pointerUp as EventListener);
     listen(canvas, 'pointerleave', pointerLeave as EventListener);
+    listen(canvas, 'dblclick', ((event: MouseEvent) => {
+      if (!ready) return;
+      const hit = pickAt(event.clientX, event.clientY, pickA);
+      if (!hit) return;
+      event.preventDefault();
+      interact();
+      moveTo(
+        {
+          longitude: hit.longitude,
+          latitude: hit.latitude,
+          range: clamp(orbit.range * 0.52, MIN_RANGE, MAX_RANGE),
+          tilt: orbit.tilt,
+        },
+        420,
+        0,
+      );
+    }) as EventListener);
     listen(
       canvas,
       'wheel',
@@ -977,16 +1040,26 @@ export default function createGlobeRenderer(
         0,
       );
     },
-    goTo(longitude: number, latitude: number, range = 0.46): void {
+    goTo(
+      longitude: number,
+      latitude: number,
+      range?: number,
+      span?: number,
+    ): void {
       if (
         !Number.isFinite(longitude) ||
         !Number.isFinite(latitude) ||
-        !Number.isFinite(range)
+        (range !== undefined && !Number.isFinite(range)) ||
+        (span !== undefined && !Number.isFinite(span))
       )
         return;
       interact();
       const targetLon = wrapLongitude(longitude);
       const targetLat = clamp(latitude, -85, 85);
+      const targetRange =
+        range !== undefined
+          ? clamp(range, MIN_RANGE, MAX_RANGE)
+          : countryRange(span ?? 16, cssWidth / cssHeight);
       const dist = angularDistance(
         orbit.longitude,
         orbit.latitude,
@@ -999,7 +1072,7 @@ export default function createGlobeRenderer(
         {
           longitude: targetLon,
           latitude: targetLat,
-          range: clamp(range, MIN_RANGE, MAX_RANGE),
+          range: targetRange,
           tilt: 0,
         },
         duration,
@@ -1018,13 +1091,14 @@ export default function createGlobeRenderer(
     },
     rotate(direction: number): void {
       interact();
+      const step = clamp(orbit.range * 4.5, 0.8, 12);
       if (Math.abs(direction) === 2)
         orbit.latitude = clamp(
-          orbit.latitude - Math.sign(direction) * 7,
+          orbit.latitude - Math.sign(direction) * step,
           -85,
           85,
         );
-      else orbit.longitude += Math.sign(direction) * 7;
+      else orbit.longitude += Math.sign(direction) * step;
       changed();
     },
     tilt(): void {
@@ -1079,6 +1153,8 @@ export default function createGlobeRenderer(
       activeMap = null;
       pendingMap = null;
       pickMask = null;
+      pickW = 0;
+      pickH = 0;
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     },
