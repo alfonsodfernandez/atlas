@@ -21,16 +21,20 @@ const sum = (entries, key) =>
   entries.reduce((total, entry) => total + entry[key], 0);
 const mapDirectory = new URL('maps/', build);
 const mapFile = 'atlas-map.png';
+const idsFile = 'atlas-ids.png';
 const detailMapFile = 'atlas-map-detail.png';
+const detailIdsFile = 'atlas-ids-detail.png';
+const expectedMaps = [mapFile, idsFile, detailMapFile, detailIdsFile];
 const mapFiles = await readdir(mapDirectory);
 if (
-  mapFiles.length !== 2 ||
-  !mapFiles.includes(mapFile) ||
-  !mapFiles.includes(detailMapFile)
+  mapFiles.length !== expectedMaps.length ||
+  expectedMaps.some((name) => !mapFiles.includes(name))
 )
-  throw new Error('maps/ debe contener las máscaras general y de detalle.');
-const [mapBytes, detailMapBytes] = await Promise.all(
-  [mapFile, detailMapFile].map(async (name) => {
+  throw new Error(
+    'maps/ debe contener las máscaras de tierra e IDs general y de detalle.',
+  );
+const [mapBytes, idsBytes, detailLandBytes, detailIdsBytes] = await Promise.all(
+  expectedMaps.map(async (name) => {
     const file = await stat(new URL(name, mapDirectory));
     if (!file.isFile() || file.size === 0)
       throw new Error(`Máscara no válida: ${name}`);
@@ -43,10 +47,18 @@ const report = {
   javascriptBytes: sum(javascript, 'bytes'),
   javascriptGzipBytes: sum(javascript, 'gzipBytes'),
   cssGzipBytes: sum(styles, 'gzipBytes'),
-  maps: { [mapFile]: mapBytes, [detailMapFile]: detailMapBytes },
-  detailMapBytes,
+  maps: {
+    [mapFile]: mapBytes,
+    [idsFile]: idsBytes,
+    [detailMapFile]: detailLandBytes,
+    [detailIdsFile]: detailIdsBytes,
+  },
+  detailMapBytes: detailLandBytes + detailIdsBytes,
   initialPayloadGzipEstimateBytes:
-    sum(javascript, 'gzipBytes') + sum(styles, 'gzipBytes') + mapBytes,
+    sum(javascript, 'gzipBytes') +
+    sum(styles, 'gzipBytes') +
+    mapBytes +
+    idsBytes,
   budgets: {
     javascriptBytes: 40_960,
     javascriptGzipBytes: 15_360,
