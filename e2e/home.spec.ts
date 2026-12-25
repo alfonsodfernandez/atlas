@@ -277,9 +277,15 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
       decodedBytes:
         (navigation?.decodedBodySize ?? 0) +
         entries.reduce((bytes, entry) => bytes + entry.decodedBodySize, 0),
-      mapBytes: entries.find(
-        (entry) => new URL(entry.name).pathname === '/atlas/maps/atlas-map.png',
-      )?.decodedBodySize,
+      mapBytes: entries
+        .filter((entry) => {
+          const path = new URL(entry.name).pathname;
+          return (
+            path === '/atlas/maps/atlas-map.png' ||
+            path === '/atlas/maps/atlas-ids.png'
+          );
+        })
+        .reduce((bytes, entry) => bytes + entry.decodedBodySize, 0),
       paths: entries.map((entry) => new URL(entry.name).pathname),
     };
   });
@@ -295,8 +301,8 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
     false,
   );
   expect(
-    resources.paths.filter((path) => path.startsWith('/atlas/maps/')),
-  ).toEqual(['/atlas/maps/atlas-map.png']);
+    resources.paths.filter((path) => path.startsWith('/atlas/maps/')).sort(),
+  ).toEqual(['/atlas/maps/atlas-ids.png', '/atlas/maps/atlas-map.png']);
   const credits = page.locator('.credits');
   await expect(credits).toContainText('Cartografía simplificada');
   await expect(
@@ -427,10 +433,12 @@ test('los tres países de ejemplo se pueden visitar y ocultar en el globo real',
   const assertRuntime = observeRuntime(page);
   const detailRequests: string[] = [];
   page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
     if (
-      new URL(request.url()).pathname === '/atlas/maps/atlas-map-detail.png'
+      path === '/atlas/maps/atlas-map-detail.png' ||
+      path === '/atlas/maps/atlas-ids-detail.png'
     ) {
-      detailRequests.push(request.url());
+      detailRequests.push(path);
     }
   });
   await page.goto('./');
@@ -501,7 +509,10 @@ test('los tres países de ejemplo se pueden visitar y ocultar en el globo real',
   expect(restoredFrame).toBe(highlightedFrame);
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
-  expect(detailRequests).toHaveLength(1);
+  expect(detailRequests.sort()).toEqual([
+    '/atlas/maps/atlas-ids-detail.png',
+    '/atlas/maps/atlas-map-detail.png',
+  ]);
   await expectIdleRenderer(page);
   assertRuntime();
 });
@@ -736,9 +747,11 @@ test('el contexto WebGL se recupera conservando el mapa y los controles', async 
   expect(restoredFrame).toBe(originalFrame);
   expect(await originalCanvas?.evaluate((node) => node.isConnected)).toBe(true);
   expect(await frameCount(page)).toBeGreaterThan(initialFrames);
-  expect(mapRequests).toEqual([
-    '/atlas/maps/atlas-map.png',
+  expect(mapRequests.sort()).toEqual([
+    '/atlas/maps/atlas-ids-detail.png',
+    '/atlas/maps/atlas-ids.png',
     '/atlas/maps/atlas-map-detail.png',
+    '/atlas/maps/atlas-map.png',
   ]);
   await page.getByRole('button', { name: 'Acercar', exact: true }).click();
   await expectIdleRenderer(page);
