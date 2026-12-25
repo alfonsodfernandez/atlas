@@ -861,3 +861,96 @@ test('sin WebGL se ofrece una alternativa accesible y la opción de reintentar',
   );
   expect(uncaughtErrors).toEqual([]);
 });
+
+test('incluye favicon y CSP sin errores ni 404, cierra diálogo por fondo y sincroniza hover del índice', async ({
+  page,
+}, testInfo) => {
+  const assertRuntime = observeRuntime(page);
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForScene(page);
+
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    'href',
+    /^data:image\/svg\+xml,/,
+  );
+  await expect(
+    page.locator('meta[http-equiv="Content-Security-Policy"]'),
+  ).toHaveAttribute('content', /default-src 'self'/);
+
+  const trigger = page.getByRole('button', {
+    name: 'Ayuda',
+    exact: true,
+  });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Cómo explorar',
+    exact: true,
+  });
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(dialog).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+
+  if (!testInfo.project.name.startsWith('mobile')) {
+    const spain = page.locator('[data-index-country="ES"]');
+    await spain.hover();
+    await expect(globeEngine(page)).toHaveAttribute(
+      'data-hovered-country',
+      'ES',
+    );
+    await expect(page.getByTestId('hover-readout')).toBeVisible();
+    await expect(page.getByTestId('hover-readout')).toContainText('España');
+    await page.mouse.move(1000, 150);
+    await expect(globeEngine(page)).toHaveAttribute('data-hovered-country', '');
+  } else {
+    const helpBtn = page.getByRole('button', { name: 'Ayuda', exact: true });
+    const homeBtn = page.getByRole('button', {
+      name: 'Vista inicial',
+      exact: true,
+    });
+    expect((await helpBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await homeBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await homeBtn.tap();
+    await expect(page.getByRole('tooltip')).not.toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+
+  assertRuntime();
+});
+
+test('si el mapa de detalle responde 503 se mantiene el mapa base y se muestra un aviso accesible', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/maps/atlas-map-detail.png*', (route) =>
+    route.fulfill({ status: 503, contentType: 'text/plain', body: 'offline' }),
+  );
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForScene(page);
+
+  await page
+    .getByRole('button', { name: '3 países · Ejemplo', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Un ejemplo de Atlas', exact: true })
+    .getByRole('button', { name: 'Ver España', exact: true })
+    .click();
+
+  const notice = page.getByTestId('status-notice');
+  await expect(notice).toBeVisible({ timeout: 10_000 });
+  await expect(notice).toContainText('detalle adicional no está disponible');
+  await expect(page.getByTestId('globe-status')).toContainText(
+    'detalle adicional no está disponible',
+  );
+  await expect(globeEngine(page)).toHaveAttribute('data-engine-state', 'ready');
+  await expect(globeEngine(page)).toHaveAttribute('data-map-detail', 'base');
+  expect(errors).toEqual([]);
+});

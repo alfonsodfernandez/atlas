@@ -36,19 +36,35 @@ function forbiddenPath(path: string): boolean {
         segment,
       ),
     ) ||
-    /(?:^|\/)(?:.*\.timeline|timeline|location-history|records)\.json$/.test(
+    /(?:^|\/)(?:.*\.timeline|timeline|location-history|records)\.json$|\.(?:kml|gpx)$/.test(
       normalized,
     )
   );
 }
 
+const archiveSignatures: readonly (readonly number[])[] = [
+  [0x1f, 0x8b], // gzip
+  [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], // 7z
+  [0x52, 0x61, 0x72, 0x21], // rar
+  [0x42, 0x5a, 0x68], // bzip2
+  [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00], // xz
+  [0x28, 0xb5, 0x2f, 0xfd], // zstd
+];
+
+function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
+  return (
+    bytes.length >= signature.length &&
+    signature.every((value, index) => bytes[index] === value)
+  );
+}
+
 function isArchive(path: string, bytes: Uint8Array): boolean {
   return (
-    /\.(?:zip|gz|tgz|tar|bz2|xz|7z|rar)$/i.test(path) ||
+    /\.(?:zip|gz|tgz|tar|bz2|xz|7z|rar|zst)$/i.test(path) ||
     (bytes[0] === 0x50 &&
       bytes[1] === 0x4b &&
       [3, 5, 7].includes(bytes[2] ?? -1)) ||
-    (bytes[0] === 0x1f && bytes[1] === 0x8b)
+    archiveSignatures.some((signature) => startsWith(bytes, signature))
   );
 }
 
