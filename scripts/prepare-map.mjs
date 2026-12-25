@@ -7,8 +7,11 @@ if (args.length > 1 || (args.length === 1 && args[0] !== '--check'))
   throw new Error('Uso: node scripts/prepare-map.mjs [--check]');
 
 const SAMPLES = 2;
-const LAND_SPREAD = 0.78;
-const BORDER_SPREAD = 0.78;
+const LAND_SPREAD = 0.72;
+const BORDER_SPREAD = 0.72;
+const LAND_LEVELS = 5;
+const BORDER_LEVELS = 4;
+const DEMO_LEVELS = 5;
 const PAD = 6;
 const INF = 1e12;
 const DEMO_COUNTRIES = new Set(['ESP', 'MEX', 'JPN']);
@@ -23,7 +26,6 @@ const variants = [
     width: 1024,
     height: 512,
     budget: 24 * 1024,
-    levels: 4,
   },
   {
     source: 'ne-50m-countries.json',
@@ -35,7 +37,6 @@ const variants = [
     width: 2048,
     height: 1024,
     budget: 64 * 1024,
-    levels: 4,
   },
 ];
 
@@ -121,10 +122,7 @@ function edt2dWrapped(mask, width, height, target) {
   return grid;
 }
 
-function render(
-  { width: WIDTH, height: HEIGHT, levels: MAX_LEVEL },
-  { scale, features },
-) {
+function render({ width: WIDTH, height: HEIGHT }, { scale, features }) {
   const SCAN_WIDTH = WIDTH * SAMPLES;
   const SCAN_HEIGHT = HEIGHT * SAMPLES;
   const countries = new Uint16Array(SCAN_WIDTH * SCAN_HEIGHT);
@@ -229,12 +227,12 @@ function render(
   const paletteMap = new Map();
   const paletteEntries = [];
   const getColorIndex = (l, b, d) => {
-    const key = (l << 8) | (b << 4) | d;
+    const key = (l << 10) | (b << 5) | d;
     let idx = paletteMap.get(key);
     if (idx === undefined) {
       if (paletteEntries.length >= 256) {
         // Fallback: snap border to nearest even level if palette fills
-        const snappedKey = (l << 8) | ((b & ~1) << 4) | d;
+        const snappedKey = (l << 10) | ((b & ~1) << 5) | d;
         idx = paletteMap.get(snappedKey);
         if (idx !== undefined) return idx;
         return 0;
@@ -242,16 +240,16 @@ function render(
       idx = paletteEntries.length;
       paletteMap.set(key, idx);
       paletteEntries.push([
-        Math.round((l * 255) / MAX_LEVEL),
-        Math.round((b * 255) / MAX_LEVEL),
-        Math.round((d * 255) / MAX_LEVEL),
+        Math.round((l * 255) / LAND_LEVELS),
+        Math.round((b * 255) / BORDER_LEVELS),
+        Math.round((d * 255) / DEMO_LEVELS),
       ]);
     }
     return idx;
   };
   // Reserve 0 for deep ocean (0,0,0) and 1 for deep land (255,0,0)
   getColorIndex(0, 0, 0);
-  getColorIndex(MAX_LEVEL, 0, 0);
+  getColorIndex(LAND_LEVELS, 0, 0);
 
   for (let y = 0; y < HEIGHT; y += 1) {
     const rowOut = y * stride + 1;
@@ -259,6 +257,7 @@ function render(
       let landSdSum = 0;
       let demoSdSum = 0;
       let borderDistSum = 0;
+      let borderMin = INF;
 
       for (let sy = 0; sy < SAMPLES; sy += 1) {
         const scanRow = (y * SAMPLES + sy) * SCAN_WIDTH + x * SAMPLES;
@@ -270,7 +269,9 @@ function render(
           demoSdSum += demoMask[i]
             ? Math.sqrt(demoDistIn[i]) - 0.5
             : -(Math.sqrt(demoDistOut[i]) - 0.5);
-          borderDistSum += Math.sqrt(borderDist[i]);
+          const bd = Math.sqrt(borderDist[i]);
+          if (bd < borderMin) borderMin = bd;
+          borderDistSum += bd;
         }
       }
 
@@ -278,28 +279,29 @@ function render(
       const demoSd = demoSdSum * invSamplesSq * invSamples;
       const bDist = Math.max(
         0,
-        borderDistSum * invSamplesSq * invSamples - 0.15,
+        (borderMin * 0.65 + borderDistSum * invSamplesSq * 0.35) * invSamples -
+          0.08,
       );
 
       const l = Math.max(
         0,
         Math.min(
-          MAX_LEVEL,
-          Math.round((0.5 + (landSd / LAND_SPREAD) * 0.5) * MAX_LEVEL),
+          LAND_LEVELS,
+          Math.round((0.5 + (landSd / LAND_SPREAD) * 0.5) * LAND_LEVELS),
         ),
       );
       const b = Math.max(
         0,
         Math.min(
-          MAX_LEVEL,
-          Math.round((1 - bDist / BORDER_SPREAD) * MAX_LEVEL),
+          BORDER_LEVELS,
+          Math.round((1 - bDist / BORDER_SPREAD) * BORDER_LEVELS),
         ),
       );
       const dRaw = Math.max(
         0,
         Math.min(
-          MAX_LEVEL,
-          Math.round((0.5 + (demoSd / LAND_SPREAD) * 0.5) * MAX_LEVEL),
+          DEMO_LEVELS,
+          Math.round((0.5 + (demoSd / LAND_SPREAD) * 0.5) * DEMO_LEVELS),
         ),
       );
       // Keep demo SDF strictly within land SDF so visited coastlines align seamlessly.
