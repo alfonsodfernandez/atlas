@@ -219,7 +219,10 @@ probada y CI/publicación verificadas.
 
 ### IDs de país, LUT GPU y modularización — Oleada 3 (revisión actual)
 
-Rama: `fase-1-arquitectura-oleada-3`.
+Rama: `fase-1-arquitectura-oleada-3`. Integrada mediante
+[PR #11](https://github.com/alfonsodfernandez/atlas/pull/11) (`0afe711`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/51937123072),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/51937307493)).
 
 - [x] Separar cartografía en tierra SDF indexada de 4 bits (`atlas-map*.png`)
       e IDs canónicos `R8` `1..242` (`atlas-ids*.png`) con dilatación Voronoi
@@ -239,7 +242,8 @@ Rama: `fase-1-arquitectura-oleada-3`.
 - [x] Añadir pruebas unitarias de capas/LUT/picking (`textures.test.ts`),
       actualizar `map.test.ts`, `check-bundle.mjs`, `e2e/home.spec.ts`,
       capturas reales e informes en `docs/performance/`.
-- [ ] Confirmar CI y publicación.
+- [x] Confirmar CI y publicación verificadas (HTTP 200 con
+      `maps/atlas-map.png?v=fc2b54da` y `maps/atlas-ids.png?v=e64ca5b1`).
 
 **Criterio de cierre:** arquitectura `R8` + LUT `256×1` en una sola pasada
 WebGL, motor modularizado, los cuatro presupuestos de compilación verdes,
