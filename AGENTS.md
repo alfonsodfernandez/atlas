@@ -34,6 +34,10 @@ mantén separados los ejemplos de UI y los futuros datos personales agregados.
 - `ATLAS_BASE_PATH=/ npm run build`: build para la raíz de un dominio.
 - `node scripts/prepare-map.mjs [--check]`: genera las máscaras cartográficas
   inicial y de detalle, o comprueba que coinciden con las versiones guardadas.
+- `node scripts/prepare-geo.mjs [--fetch|--check]`: genera o verifica en
+  offline los datasets de `packages/geo/data/`.
+- `npm run ingest -- [ruta|--synthetic] [--config <ruta>] [--out <ruta>]`:
+  procesa Timeline en local o regenera `public/data/atlas.json` sintético.
 
 El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 
@@ -43,15 +47,19 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 - `apps/web/src/globe/`: matemáticas, geometría, shaders, cámara (`camera.ts`),
   texturas/LUT (`textures.ts`), entrada (`input.ts`) y orquestador GPU
   (`GlobeRenderer.ts`).
-- `packages/timeline-parser/`: futura lógica isomórfica de importación; sin APIs
-  de Node. Investiga los formatos actuales antes de escribir parsers.
-- `packages/geo/`: futura geocodificación offline.
-- `scripts/`: calidad, generación reproducible y mediciones.
-- `public/data/`: futura salida agregada y saneada.
+- `packages/timeline-parser/`: lógica isomórfica (sin APIs de Node) para
+  parsers de los 4 formatos, ZIP con `DecompressionStream`, Zod v4, saneado y
+  generador sintético (`src/synthetic.ts`).
+- `packages/geo/`: geocodificación offline y datasets fijados en `data/`
+  (Natural Earth 1:50m, GeoNames y OurAirports), sin llamadas de red.
+- `scripts/`: calidad, generación reproducible, CLI `ingest.ts` y mediciones.
+- `public/data/`: `atlas.json` sintético saneado y validado con Zod (`v1`).
 - `public/maps/`: capas iniciales (`atlas-map.png`, `atlas-ids.png`) y de
   detalle (`atlas-map-detail.png`, `atlas-ids-detail.png`) bajo demanda.
 - `scripts/geo/`: fuente Natural Earth fijada; no se publica con la web.
 - `docs/cartografia.md`: procedencia, licencia y generación de las capas.
+- `docs/formatos-timeline.md`: formatos verificados de Google Timeline.
+- `docs/datos-geo.md`: procedencia, licencias y hashes de `packages/geo/data/`.
 - UI y documentación en español; conserva los textos centralizados para i18n.
 - Usa eventos con limpieza explícita y conserva el foco y el teclado en diálogos.
 - Valida entradas de buffers y límites antes de crear vistas o reservar memoria.

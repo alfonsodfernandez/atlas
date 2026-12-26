@@ -219,7 +219,10 @@ probada y CI/publicación verificadas.
 
 ### IDs de país, LUT GPU y modularización — Oleada 3 (revisión actual)
 
-Rama: `fase-1-arquitectura-oleada-3`.
+Rama: `fase-1-arquitectura-oleada-3`. Integrada mediante
+[PR #11](https://github.com/alfonsodfernandez/atlas/pull/11) (`0afe711`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/51937123072),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/51937307493)).
 
 - [x] Separar cartografía en tierra SDF indexada de 4 bits (`atlas-map*.png`)
       e IDs canónicos `R8` `1..242` (`atlas-ids*.png`) con dilatación Voronoi
@@ -239,7 +242,8 @@ Rama: `fase-1-arquitectura-oleada-3`.
 - [x] Añadir pruebas unitarias de capas/LUT/picking (`textures.test.ts`),
       actualizar `map.test.ts`, `check-bundle.mjs`, `e2e/home.spec.ts`,
       capturas reales e informes en `docs/performance/`.
-- [ ] Confirmar CI y publicación.
+- [x] Confirmar CI y publicación verificadas (HTTP 200 con
+      `maps/atlas-map.png?v=fc2b54da` y `maps/atlas-ids.png?v=e64ca5b1`).
 
 **Criterio de cierre:** arquitectura `R8` + LUT `256×1` en una sola pasada
 WebGL, motor modularizado, los cuatro presupuestos de compilación verdes,
@@ -247,31 +251,39 @@ capturas revisadas en escritorio/móvil/zoom y CI/publicación verificadas.
 
 ## Fase 2 — Datos
 
-Rama prevista: `fase-2-datos`.
+Rama: `fase-2-datos`.
 
-- [ ] Investigar documentación y ejemplos actuales de las exportaciones de
-      Timeline; guardar fuentes y fecha de consulta antes de programar parsers.
-- [ ] Autodetectar Android on-device, iOS, Takeout semántico y Records antiguo.
-- [ ] Normalizar visitas y movimientos; validar coordenadas, fechas y tipos.
-- [ ] Leer fichero, carpeta o ZIP y deduplicar fuentes con solapes temporales.
-- [ ] Crear muestras sintéticas inequívocas de 2–3 años y los tres formatos:
-      base europea, viajes por Europa, Asia y América, vuelos y trayectos terrestres.
-- [ ] Definir cómo generar y revisar fixtures sintéticas sin abrir una excepción
-      general al control de privacidad.
-- [ ] Incorporar países/regiones Natural Earth, ciudades GeoNames y aeropuertos
-      OurAirports offline, con licencias y pasos reproducibles.
-- [ ] Geocodificar país, región, ciudad y continente; probar fronteras y mar.
-- [ ] Agrupar lugares y ciudades; detectar viajes y vuelos.
-- [ ] Definir y validar con Zod el esquema versionado de `atlas.json`.
-- [ ] Aplicar exclusiones, precisión de ciudad y fechas reducidas antes de generar
-      la salida; probar que no escapa ningún punto excluido.
-- [ ] Detectar candidatos a casa/trabajo y emitir avisos solo en el equipo local.
-- [ ] Implementar CLI `npm run ingest -- <ruta>` con resumen e informe de
+- [x] Investigar documentación y ejemplos actuales de las exportaciones de
+      Timeline; guardar fuentes y fecha de consulta antes de programar parsers
+      ([docs/formatos-timeline.md](docs/formatos-timeline.md), 2026-12-26).
+- [x] Autodetectar Android on-device, iOS, Takeout semántico y Records antiguo.
+- [x] Normalizar visitas y movimientos; validar coordenadas, fechas y tipos.
+- [x] Leer fichero, carpeta o ZIP (lector isomórfico `DecompressionStream`) y
+      deduplicar fuentes con solapes temporales.
+- [x] Crear muestras sintéticas inequívocas de 2,5 años y los cuatro formatos:
+      base europea (Madrid), viajes por Europa, Asia y América, vuelos y
+      trayectos terrestres (`packages/timeline-parser/src/synthetic.ts`).
+- [x] Definir cómo generar y revisar fixtures sintéticas sin abrir una excepción
+      general al control de privacidad (generación reproducible en memoria en
+      TypeScript; cero excepciones añadidas en `scripts/check-privacy.ts`).
+- [x] Incorporar países/regiones Natural Earth, ciudades GeoNames y aeropuertos
+      OurAirports offline, con licencias y pasos reproducibles
+      ([docs/datos-geo.md](docs/datos-geo.md), `scripts/prepare-geo.mjs`).
+- [x] Geocodificar país, región, ciudad y continente; probar fronteras y mar.
+- [x] Agrupar lugares y ciudades; detectar viajes, escalas y vuelos.
+- [x] Definir y validar con Zod v4 el esquema versionado (`v1`) de `atlas.json`.
+- [x] Aplicar exclusiones (círculo y polígono), precisión de ciudad y fechas
+      reducidas antes de generar la salida; probar que no escapa ningún punto
+      excluido (`assertNoExcludedCoordinates`).
+- [x] Detectar candidatos a casa/trabajo y emitir avisos solo en el equipo local.
+- [x] Implementar CLI `npm run ingest -- <ruta>` con resumen e informe de
       privacidad y generar `public/data/atlas.json` sintético por defecto.
-- [ ] Probar parsers, normalización, fusión, clustering, viajes, vuelos y saneado.
+- [x] Probar parsers, normalización, fusión, clustering, viajes, vuelos y saneado.
 
 **Criterio de cierre:** la CLI convierte muestras sintéticas en un `atlas.json`
 válido, saneado y con pruebas verdes, sin servicios de geocodificación remotos.
+La interfaz visible sigue mostrando únicamente el ejemplo ficticio `ESP`/`MEX`/`JPN`
+hasta la Fase 3.
 
 ## Fase 3 — Visualización de datos
 
@@ -382,23 +394,50 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   tiene un límite separado de 64 KiB. Los pares pesan 22.119 y 61.142 bytes.
   La Oleada 3 registra 38.704 bytes de JS bruto (15.355 gzip) y estima 40.853
   bytes de carga inicial. [Comparación](docs/performance/README.md).
-- **Fases:** el trabajo actual sigue dentro del globo de Fase 1. Los parsers,
-  datos, viajes y estadísticas de Fase 2 y siguientes no están implementados.
+- **Fases:** el globo de Fase 1 sigue mostrando el ejemplo ficticio
+  `ESP`/`MEX`/`JPN`. La Fase 2 completa el pipeline offline (`@atlas/geo`,
+  `@atlas/timeline-parser`, CLI `npm run ingest` y `public/data/atlas.json`
+  sintético). La visualización de esos datos llegará en la Fase 3.
 - **Privacidad:** se mantienen el `.gitignore`, el hook del índice y el control
-  de CI. El scanner no sustituye el saneado futuro; solo se versiona un ejemplo
-  de configuración sin coordenadas personales.
-- **Investigación:** antes de programar parsers hay que comprobar los formatos
-  actuales de Timeline en fuentes externas y citar ejemplos/documentación.
-- **Datos de desarrollo:** la UI actual muestra únicamente los tres países de
-  ejemplo ficticios. La Fase 2 añadirá muestras sintéticas de formatos Timeline;
-  ninguna de esas estadísticas se presenta como historial de Alfonso.
-- **Hosting:** GitHub Pages publicó la primera versión nativa y se verificó su
-  renderizado. Cada publicación usa la revisión actual de main con CI correcta.
+  de CI sin ninguna excepción nueva. Los parsers y el saneado de Fase 2
+  descartan `wifiScan`, aplican zonas de exclusión y bloquean fugas antes de
+  escribir `atlas.json`.
+- **Investigación:** formatos actuales de Timeline verificados el 2026-12-26 en
+  [docs/formatos-timeline.md](docs/formatos-timeline.md).
+- **Datos de desarrollo:** la UI visible sigue usando los tres países ficticios
+  de ejemplo. `public/data/atlas.json` (20.529 B) contiene un historial
+  sintético inventado generado desde TypeScript; no es el historial de Alfonso.
+- **Hosting:** GitHub Pages publicó la revisión de la Oleada 3 (`0afe711`) y se
+  verificó su renderizado en vivo. Cada publicación usa la revisión actual de
+  main con CI correcta.
 - **Git:** ramas por fase, commits convencionales y merge con comprobaciones
   verdes. Nunca `push --force` a `main`.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
   es necesario para desarrollar el motor.
+
+## Validación de la Fase 2
+
+- `node scripts/prepare-geo.mjs --check` verifica en offline los 5 datasets
+  fijados en `packages/geo/data/`: **242 países** (`ESP=67`, `MEX=140`,
+  `JPN=111`), **294 regiones** Natural Earth 1:50m Admin 1, **3.803 nombres**
+  GeoNames admin1, **34.313 ciudades** y **5.340 aeropuertos** con IATA único
+  ([docs/datos-geo.md](docs/datos-geo.md)).
+- `npm run ingest -- --synthetic` genera `public/data/atlas.json` (**20.529 B**,
+  esquema Zod `v1`, `synthetic: true`): 4 fuentes procesadas + 1 ignorada,
+  46 visitas brutas (3 duplicadas), 22 actividades (1 duplicada), **9 países**,
+  **13 ciudades**, **8 viajes**, **12 vuelos**, **9 trayectos terrestres**,
+  12 visitas excluidas, 1 `wifiScan` descartado y **0 candidatos casa/trabajo
+  sin cubrir**.
+- `npm run check:privacy` pasa sin añadir ninguna excepción al scanner.
+- `node scripts/prepare-map.mjs --check`, `npm run check`, `npm run build` y
+  `npm run test:e2e` correctos: **105/105 pruebas Vitest** (9 archivos),
+  **24/24 pruebas E2E** y `npm audit --audit-level=low` con **0
+  vulnerabilidades** (tras resolver `cross-spawn` y `minimatch` en
+  dependencias de desarrollo con `npm audit fix`).
+- Los cuatro presupuestos del visor web permanecen intactos
+  (`JS 38.704 / 40.960`, `JS gzip 15.355 / 15.360`,
+  `carga inicial 40.853 / 45.056`, `detalle combinado 61.142 / 65.536`).
 
 ## Validación de la Oleada 3
 

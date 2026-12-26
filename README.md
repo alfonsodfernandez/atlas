@@ -137,42 +137,45 @@ El contrato previsto para la Fase 2 es publicar únicamente
 
 ## Cargar tus datos
 
-**Pendiente de las Fases 2 y 5.** Por ahora no existe el comando `ingest` ni un
-formulario de importación. El flujo previsto será:
+La CLI offline de la **Fase 2** ya está operativa en local. La interfaz web
+actual (Fase 1) sigue mostrando únicamente el ejemplo ficticio `ESP`/`MEX`/`JPN`
+hasta la Fase 3; el formulario local en navegador llegará en la Fase 5.
 
-1. Exportar Timeline desde Android, iOS o Takeout con las instrucciones que se
-   verificarán al implementar los parsers.
-2. Guardar el JSON o ZIP en `data/raw/` en tu ordenador.
-3. Copiar `atlas.config.example.json` a `atlas.config.json` y definir las zonas
-   que quieres excluir. El ejemplo todavía es provisional.
-4. Ejecutar la futura CLI `npm run ingest -- data/raw/Timeline.json` en local y
-   revisar su informe de privacidad.
-5. Revisar y versionar únicamente el `public/data/atlas.json` saneado.
+1. Consulta los formatos actuales y sus fuentes en
+   [docs/formatos-timeline.md](docs/formatos-timeline.md) y guarda tu JSON o ZIP
+   en `data/raw/` en tu ordenador.
+2. Copia `atlas.config.example.json` a `atlas.config.json` y define las zonas de
+   exclusión (círculos o polígonos) para casa, trabajo y lugares privados.
+3. Ejecuta la CLI en local y revisa el informe de privacidad:
 
-La alternativa de la Fase 5 procesará JSON o ZIP en un Web Worker del navegador
-y permitirá descargar el resultado saneado con procesamiento local. El
-desarrollo utilizará exclusivamente muestras sintéticas identificadas como tales.
+```sh
+npm run ingest -- --synthetic              # regenera public/data/atlas.json sintético
+npm run ingest -- data/raw/Timeline.json   # procesa un fichero, carpeta o ZIP local
+```
+
+4. Revisa y versiona únicamente el `public/data/atlas.json` saneado y validado
+   con Zod (`v1`).
 
 ## Estructura
 
 ```text
 apps/web/                 Interfaz TypeScript/CSS y motor WebGL propio
-packages/timeline-parser/ Lógica futura para CLI y Web Worker
-packages/geo/             Base para geocodificación offline
-scripts/                  Calidad, generación de mapas y mediciones
-data/sample/              Futuro dataset sintético
+packages/timeline-parser/ Parsers isomórficos, ZIP, Zod, saneado y muestras sintéticas
+packages/geo/             Geocodificación offline y datasets fijados en data/
+scripts/                  Calidad, mapas, datos geo, CLI ingest y mediciones
+data/sample/              Notas del generador sintético en TypeScript
 data/raw/                 Exportaciones locales, ignoradas por Git
-public/data/              Futura salida agregada y saneada
+public/data/              Salida agregada y saneada (atlas.json sintético por defecto)
 public/maps/              Capas cartográficas inicial y de detalle (tierra + IDs)
 docs/performance/         Informes de tamaño y arranque
 .github/workflows/        CI y publicación
 ```
 
-Para generar o comprobar las capas cartográficas:
+Para comprobar las capas cartográficas y los datos geográficos offline:
 
 ```sh
-node scripts/prepare-map.mjs
 node scripts/prepare-map.mjs --check
+node scripts/prepare-geo.mjs --check
 ```
 
 El generador prepara `public/maps/atlas-map.png`, `public/maps/atlas-ids.png`,
