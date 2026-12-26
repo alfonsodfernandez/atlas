@@ -69,11 +69,12 @@ interactuar y respeta `prefers-reduced-motion`. Desde **Ayuda** se accede a las
 instrucciones, la privacidad y la alternativa accesible. Si WebGL no está
 disponible, la información y el reintento siguen siendo accesibles.
 
-La primera vista carga una máscara SDF local de 1024 × 512 píxeles derivada de
-Natural Earth 1:110m (22.264 bytes). Al acercarte, el visor solicita una máscara
-SDF adicional de 2048 × 1024 procedente de la fuente 1:50m (63.716 bytes) para
-reconstruir costas, fronteras continuas y el relleno de ejemplo con una única
-lectura uniforme en GPU.
+La primera vista carga dos recursos locales de 1024 × 512 píxeles derivados de
+Natural Earth 1:110m: tierra SDF (`atlas-map.png`, 14.232 bytes) e IDs canónicos
+(`atlas-ids.png`, 7.887 bytes). Al acercarte, el visor solicita el par de
+detalle de 2048 × 1024 procedente de la fuente 1:50m (`atlas-map-detail.png`,
+42.393 bytes y `atlas-ids-detail.png`, 18.749 bytes) para reconstruir costas,
+fronteras híbridas y relleno por LUT GPU en una sola pasada WebGL.
 Los polígonos se procesan al generar los recursos; el navegador utiliza los PNG.
 [Procedencia, licencia y generación](docs/cartografia.md).
 
@@ -86,19 +87,19 @@ países ficticios del ejemplo.
 
 El globo mantiene una pasada WebGL por fotograma a resolución nativa HiDPI
 (hasta `devicePixelRatio` 2) y reutiliza la geometría y los recursos de GPU.
-Las máscaras SDF de tierra, fronteras y ejemplo se generan de antemano. La carga
-inicial utiliza el recurso ligero; el detalle adicional se solicita al hacer
-zoom, en lugar de precargarlo para la primera vista.
+Las capas de tierra SDF e IDs canónicos se generan de antemano; el detalle
+adicional se solicita al hacer zoom, en lugar de precargarlo en la primera
+vista.
 
 La escena se dibuja bajo demanda cuando cambia, durante inercia/vuelos en arco o
 mientras está activa la rotación. La animación se pausa cuando el visor no está
 visible y se respetan las preferencias de movimiento reducido. Los controles y
 paneles usan el DOM nativo.
 
-La primera vista descarga unos **40 KB** de recursos (40.254 bytes estimados
-en compilación, con 38.455 bytes de JS bruto y 14.636 bytes con gzip).
+La primera vista descarga unos **41 KB** de recursos (40.853 bytes estimados
+en compilación, con 38.704 bytes de JS bruto y 15.355 bytes con gzip).
 `npm run build` comprueba los límites de 40 KiB de JavaScript bruto, 15 KiB de
-JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para el mapa de detalle.
+JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para el detalle diferido.
 [Mediciones y método](docs/performance/).
 
 ## Privacidad
@@ -162,22 +163,23 @@ scripts/                  Calidad, generación de mapas y mediciones
 data/sample/              Futuro dataset sintético
 data/raw/                 Exportaciones locales, ignoradas por Git
 public/data/              Futura salida agregada y saneada
-public/maps/              Máscaras cartográficas inicial y de detalle local
+public/maps/              Capas cartográficas inicial y de detalle (tierra + IDs)
 docs/performance/         Informes de tamaño y arranque
 .github/workflows/        CI y publicación
 ```
 
-Para generar o comprobar la máscara cartográfica:
+Para generar o comprobar las capas cartográficas:
 
 ```sh
 node scripts/prepare-map.mjs
 node scripts/prepare-map.mjs --check
 ```
 
-El generador prepara `public/maps/atlas-map.png` y
-`public/maps/atlas-map-detail.png`. Los polígonos fuente se guardan bajo
-`scripts/geo/` y quedan fuera del sitio publicado. La generación utiliza las
-fuentes locales fijadas y no necesita descargarlas de nuevo.
+El generador prepara `public/maps/atlas-map.png`, `public/maps/atlas-ids.png`,
+`public/maps/atlas-map-detail.png` y `public/maps/atlas-ids-detail.png`. Los
+polígonos fuente se guardan bajo `scripts/geo/` y quedan fuera del sitio
+publicado. La generación utiliza las fuentes locales fijadas y no necesita
+descargarlas de nuevo.
 
 ## Desplegar
 

@@ -188,9 +188,12 @@ Rama: `fase-1-pulido-oleada-1`. Integrada mediante
 resueltos, controles táctiles y de accesibilidad verificados y CI/publicación
 verdes.
 
-### Calidad cartográfica y cámara adaptativa — Oleada 2 (revisión actual)
+### Calidad cartográfica y cámara adaptativa — Oleada 2 — versión anterior
 
-Rama: `fase-1-pulido-oleada-2`.
+Rama: `fase-1-pulido-oleada-2`. Integrada mediante
+[PR #10](https://github.com/alfonsodfernandez/atlas/pull/10) (`f1c7b17`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/51835205556),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/51835411098)).
 
 - [x] Regenerar máscaras SDF con cuantización impar `5/4/5` y distancia de
       frontera combinada (mínimo + media), eliminando islas cuadradas y mesetas
@@ -207,11 +210,40 @@ Rama: `fase-1-pulido-oleada-2`.
       `Espacio`, `F`, `T` y `?`.
 - [x] Actualizar `docs/cartografia.md`, capturas reales y métricas en
       `docs/performance/`.
-- [ ] Confirmar CI y publicación.
+- [x] Confirmar CI y publicación verificadas (HTTP 200 con
+      `maps/atlas-map.png?v=d17038cb`).
 
 **Criterio de cierre:** costas e islas pequeñas suaves, fronteras continuas en
 una sola pasada WebGL uniforme, picking funcional en Canarias, cámara adaptativa
 probada y CI/publicación verificadas.
+
+### IDs de país, LUT GPU y modularización — Oleada 3 (revisión actual)
+
+Rama: `fase-1-arquitectura-oleada-3`.
+
+- [x] Separar cartografía en tierra SDF indexada de 4 bits (`atlas-map*.png`)
+      e IDs canónicos `R8` `1..242` (`atlas-ids*.png`) con dilatación Voronoi
+      costera de 2 px y relleno oceánico determinista (`22.119 B` base /
+      `61.142 B` detalle).
+- [x] Mantener IDs canónicos consistentes entre 1:110m y 1:50m (`ESP=67`,
+      `MEX=140`, `JPN=111`) y validarlos desde `texts.ts` y `scripts/map.test.ts`.
+- [x] Sustituir el canal azul de ejemplo y las bounding boxes hardcodeadas por
+      lectura uniforme `2×2` sobre `uIds` (`R8`), fronteras híbridas (analíticas
+      de cerca y mipmapeadas en `RG8` de lejos) y LUT GPU `256×1` `RGBA8`
+      pre-mezclada en una sola pasada WebGL.
+- [x] Exponer `setCountryStyles` en `GlobeHandle` listo para coropletas
+      dinámicas de la Fase 3 manteniendo el ejemplo ficticio `ESP`/`MEX`/`JPN`.
+- [x] Modularizar el motor en `apps/web/src/globe/camera.ts`, `textures.ts`,
+      `input.ts` y `GlobeRenderer.ts` usando funciones libres para mantener
+      `38.704 B` bruto / `15.355 B` gzip bajo los límites existentes.
+- [x] Añadir pruebas unitarias de capas/LUT/picking (`textures.test.ts`),
+      actualizar `map.test.ts`, `check-bundle.mjs`, `e2e/home.spec.ts`,
+      capturas reales e informes en `docs/performance/`.
+- [ ] Confirmar CI y publicación.
+
+**Criterio de cierre:** arquitectura `R8` + LUT `256×1` en una sola pasada
+WebGL, motor modularizado, los cuatro presupuestos de compilación verdes,
+capturas revisadas en escritorio/móvil/zoom y CI/publicación verificadas.
 
 ## Fase 2 — Datos
 
@@ -331,22 +363,24 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   inicial de JS/CSS con gzip y mapas es de 590.694 bytes, dentro de 700 KiB.
   La reducción de JavaScript bruto es del 99,1 %. Las métricas exactas y los
   límites de la comparación están en [docs/performance/README.md](docs/performance/README.md).
-- **Cartografía actual:** máscara inicial de Natural Earth 1:110m a 1024 × 512
-  y detalle de Natural Earth 1:50m a 2048 × 1024, cargado al acercarse. Las fuentes
-  locales contienen 177 y 242 entidades y tienen licencia de dominio público.
-  Las máscaras son de visualización, no un geocodificador. La procedencia y los
+- **Cartografía actual:** pares de tierra SDF de 4 bits (`atlas-map*.png`) e
+  IDs canónicos `R8` `1..242` (`atlas-ids*.png`) de Natural Earth 1:110m
+  (1024 × 512) y 1:50m (2048 × 1024, cargado al acercarse). Las fuentes locales
+  contienen 177 y 242 entidades y tienen licencia de dominio público. Las
+  máscaras son de visualización, no un geocodificador. La procedencia y los
   hashes se documentan en [docs/cartografia.md](docs/cartografia.md).
 - **Ejemplo visible:** ESP/MEX/JPN se resaltan como datos ficticios, con un aviso
   de ejemplo junto a las cifras y el panel. No describen el historial de Alfonso.
-  El canal azul de las máscaras guarda su unión; no identifica países por separado.
+  La LUT GPU `256×1` indexa los IDs canónicos (`ESP=67`, `MEX=140`, `JPN=111`)
+  y solo colorea esos tres ejemplos en la versión actual.
 - **Presentación actual:** el globo ocupa la escena principal. Los paneles y
   controles permiten consultar ayuda, privacidad y la demostración, centrar un
   ejemplo y activar sus colores o las fronteras. La rotación respeta las
   preferencias de movimiento y se detiene al interactuar.
 - **Presupuestos y medidas:** hasta 40 KiB de JS bruto, 15 KiB de JS con gzip y
-  44 KiB de estimación inicial JS/CSS con gzip más el mapa base; el detalle tiene
-  un límite separado de 64 KiB. Las máscaras SDF pesan 22.264 y 63.716 bytes.
-  La Oleada 2 registra 38.455 bytes de JS bruto (14.636 gzip) y estima 40.254
+  44 KiB de estimación inicial JS/CSS con gzip más los mapas base; el detalle
+  tiene un límite separado de 64 KiB. Los pares pesan 22.119 y 61.142 bytes.
+  La Oleada 3 registra 38.704 bytes de JS bruto (15.355 gzip) y estima 40.853
   bytes de carga inicial. [Comparación](docs/performance/README.md).
 - **Fases:** el trabajo actual sigue dentro del globo de Fase 1. Los parsers,
   datos, viajes y estadísticas de Fase 2 y siguientes no están implementados.
@@ -365,6 +399,24 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
   es necesario para desarrollar el motor.
+
+## Validación de la Oleada 3
+
+- `node scripts/prepare-map.mjs --check` reproduce `atlas-map.png` (14.232 B),
+  `atlas-ids.png` (7.887 B), `atlas-map-detail.png` (42.393 B) y
+  `atlas-ids-detail.png` (18.749 B) byte a byte.
+- `npm run check` y `npm run build` correctos. Pasan las 63 pruebas unitarias
+  (incluidas las nuevas pruebas de capas, LUT y picking en `textures.test.ts`)
+  y las 24 pruebas E2E en escritorio y emulación móvil.
+- Los cuatro presupuestos siguen verdes (`JS 38.704 / 40.960`,
+  `JS gzip 15.355 / 15.360`, `carga inicial 40.853 / 45.056`,
+  `detalle combinado 61.142 / 65.536`).
+- Inspección visual completada en escritorio, móvil, zoom de España (fronteras
+  ON y OFF), hover y Canarias: fronteras interiores continuas sin huecos en
+  zoom, trazo fino en vista global/móvil y sin escalones ni doble línea.
+- [Mediciones](docs/performance/README.md),
+  [captura de escritorio](docs/images/globo-atlas.png) y
+  [captura móvil](docs/images/globo-atlas-movil.png).
 
 ## Validación de la Oleada 2
 

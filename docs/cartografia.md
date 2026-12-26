@@ -31,33 +31,53 @@ Solo se utilizan para regenerar los PNG y quedan fuera de la web publicada.
 
 ## Generación
 
-El generador rasteriza los polígonos en una cuadrícula doble (`2×`) en cada eje,
-identifica las fronteras interiores comparando celdas contiguas de países
-distintos y calcula campos de distancia euclídea (SDF para tierra y demostración,
-y campo de distancia sin signo para fronteras) con envoltura horizontal en el
-antimeridiano (±180°). El polo sur conserva el relleno antártico de la fuente.
+El generador construye primero una tabla canónica de identificadores `1..242`
+ordenando lexicográficamente los códigos `ADM0_A3` únicos de la fuente 1:50m
+(y comprueba que las 177 entidades de 1:110m existen en esa misma tabla). Así,
+cada entidad conserva exactamente el mismo ID en el mapa inicial y en el de
+detalle. Para el ejemplo visible: `ESP = 67`, `MEX = 140` y `JPN = 111`.
 
-Los PNG indexados usan hasta 256 entradas y 8 bits por píxel con canales
-independientes cuantizados en niveles `5/4/5` (`LAND_SPREAD = BORDER_SPREAD =
-0.72`): rojo para el SDF de tierra (`0, 51, 102, 153, 204, 255`, sin mesetas en
-`0.5`), verde para la distancia a fronteras interiores (`0, 64, 128, 191, 255`,
-combinando distancia mínima y media para crestas continuas) y azul para el SDF
-de los países de ejemplo (acotado al SDF de tierra para alinear costas y relleno
-sin escalonamiento). En el shader de fragmentos de WebGL 2, una única lectura
-uniforme `texture()` reconstruye costas, fronteras continuas, retícula sutil y
-el relleno terracota en una sola pasada sin ramas no uniformes.
+Cada nivel se rasteriza en una cuadrícula doble (`2×`) en cada eje con los IDs
+canónicos y genera dos PNG independientes:
 
-La máscara azul marca únicamente `ESP`, `MEX` y `JPN`: España, México y Japón.
-Es una demostración sintética de la interfaz, no el historial del propietario.
+1. **Tierra SDF (`atlas-map.png` / `atlas-map-detail.png`)**: PNG indexado de
+   4 bits (6 niveles impares `0..5`: `[0, 51, 102, 153, 204, 255]`,
+   `LAND_SPREAD = 0.72`, sin meseta en `0.5`) con envoltura horizontal en el
+   antimeridiano (±180°). El polo sur conserva el relleno antártico de la fuente.
+2. **IDs de país (`atlas-ids.png` / `atlas-ids-detail.png`)**: PNG de escala de
+   grises de 8 bits (`R8`) a resolución 1:1. Se reduce con la moda no nula de
+   cada bloque `2×2` para conservar islas pequeñas (Canarias, Baleares), se
+   aplica una dilatación Voronoi costera de 2 píxeles priorizando vecinos
+   4-conectados (para que cualquier consulta `2×2` en costa vea el ID exacto del
+   país) y se rellena el océano profundo restante de forma determinista por
+   tramos alineados a la fila anterior o a una rejilla de 64 columnas para
+   mejorar la compresión DEFLATE.
 
-| Archivo                | Dimensiones | Fuente             | Bytes  | Uso                       |
-| ---------------------- | ----------- | ------------------ | ------ | ------------------------- |
-| `atlas-map.png`        | 1024 × 512  | Natural Earth 110m | 22.264 | Carga inicial             |
-| `atlas-map-detail.png` | 2048 × 1024 | Natural Earth 50m  | 63.716 | Carga diferida al acercar |
+Al cargar el par en el navegador (`apps/web/src/globe/textures.ts`), el motor
+combina el SDF de tierra y los IDs en:
 
-La versión detallada conserva islas y trazados que no aparecen en el mapa
-mundial de 110m. Su mayor resolución y los campos de distancia mantienen costas,
-fronteras y relleno nítidos al acercar, pero sigue siendo cartografía de
+- Una textura `RG8` mipmapeada (`uMap`, unidad 0): rojo = tierra SDF, verde =
+  máscara simétrica 4-conectada de fronteras interiores.
+- Una textura `R8` sin filtrado (`uIds`, unidad 1) con IDs canónicos `1..242`.
+- Una LUT GPU `256×1` `RGBA8` (`uPalette`, unidad 2), pre-mezclada contra el
+  color base de tierra (`[237, 232, 221]`), que colorea cualquier país o
+  resaltado hover en una sola pasada WebGL sin `if` ni bounding boxes
+  hardcodeadas en GLSL.
+- Un buffer CPU `pick` (`land >= 128 ? id : 0`) para hover y selección exactos.
+
+En la interfaz actual solo se colorean `ESP`, `MEX` y `JPN` como demostración
+ficticia, pero la LUT soporta las 242 entidades de forma dinámica.
+
+| Archivo                | Dimensiones | Formato    | Fuente             | Bytes  | Uso                       |
+| ---------------------- | ----------- | ---------- | ------------------ | ------ | ------------------------- |
+| `atlas-map.png`        | 1024 × 512  | Indexado 4 | Natural Earth 110m | 14.232 | Carga inicial             |
+| `atlas-ids.png`        | 1024 × 512  | Gris 8     | Natural Earth 110m | 7.887  | Carga inicial             |
+| `atlas-map-detail.png` | 2048 × 1024 | Indexado 4 | Natural Earth 50m  | 42.393 | Carga diferida al acercar |
+| `atlas-ids-detail.png` | 2048 × 1024 | Gris 8     | Natural Earth 50m  | 18.749 | Carga diferida al acercar |
+
+Combinado inicial: **22.119 bytes** (presupuesto 24 KiB). Combinado de detalle:
+**61.142 bytes** (presupuesto 64 KiB). La versión detallada conserva islas y
+trazados que no aparecen en 110m, pero sigue siendo cartografía de
 visualización; no es una fuente para geocodificar visitas.
 
 ```sh
@@ -65,11 +85,15 @@ node scripts/prepare-map.mjs
 node scripts/prepare-map.mjs --check
 ```
 
-El segundo comando comprueba la reproducción de los dos PNG sin modificarlos.
-La regeneración habitual es local y no hace peticiones de red. El script verifica
-los hashes de las fuentes compactas antes de procesarlas.
+El segundo comando comprueba la reproducción de los cuatro PNG byte a byte sin
+modificarlos. La regeneración habitual es local y no hace peticiones de red. El
+script verifica los hashes de las fuentes compactas antes de procesarlas.
 
 - SHA-256 de `atlas-map.png`:
-  `d17038cbc51810f296cce8b6b2d52c4cdc613b697a05cb0a8fd9f7591e8ac5e3`.
+  `fc2b54da82c7c827f9363af5d6f45a20e39fda2046be94e64c635c9a4bb36924`.
+- SHA-256 de `atlas-ids.png`:
+  `e64ca5b1584dfc8d6abbb9d532a8e8549c1d57a3fdf7a279e49331ca7ce71fb0`.
 - SHA-256 de `atlas-map-detail.png`:
-  `8e7ffa64e496ecd163fdc4927fa9e85662a4932a71a26454cc6cfee0c18df009`.
+  `a9f0e2f8ea8ea4f024491bc1225631eac59d90cea9a1d882979796f7feda996a`.
+- SHA-256 de `atlas-ids-detail.png`:
+  `8260bb41b323d750b6ccf74d49b8bf7d7dc5405d01b7b5bb604d0ca5e62ec9b7`.

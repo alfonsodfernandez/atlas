@@ -8,13 +8,13 @@ if (args.length > 1 || (args.length === 1 && args[0] !== '--check'))
 
 const SAMPLES = 2;
 const LAND_SPREAD = 0.72;
-const BORDER_SPREAD = 0.72;
 const LAND_LEVELS = 5;
-const BORDER_LEVELS = 4;
-const DEMO_LEVELS = 5;
+const BLEED_PASSES = 2;
+const OCEAN_GRID = 64;
 const PAD = 6;
 const INF = 1e12;
-const DEMO_COUNTRIES = new Set(['ESP', 'MEX', 'JPN']);
+const DEMO_COUNTRIES = ['ESP', 'MEX', 'JPN'];
+const DETAIL_SOURCE = 'ne-50m-countries.json';
 const variants = [
   {
     source: 'ne-110m-countries.json',
@@ -22,18 +22,20 @@ const variants = [
       '575780ac48578f66f4eefe661b6b7dd3ae1166c8e7e7984239a9835f0c261206',
     format: 'ATLAS-NE110M',
     featureCount: 177,
-    file: 'atlas-map.png',
+    mapFile: 'atlas-map.png',
+    idsFile: 'atlas-ids.png',
     width: 1024,
     height: 512,
     budget: 24 * 1024,
   },
   {
-    source: 'ne-50m-countries.json',
+    source: DETAIL_SOURCE,
     sourceHash:
       '4e7768a3f63f471573274f44acb48bf0e0cdccfa108adac79b8094690e03ace7',
     format: 'ATLAS-NE50M',
     featureCount: 242,
-    file: 'atlas-map-detail.png',
+    mapFile: 'atlas-map-detail.png',
+    idsFile: 'atlas-ids-detail.png',
     width: 2048,
     height: 1024,
     budget: 64 * 1024,
@@ -122,7 +124,179 @@ function edt2dWrapped(mask, width, height, target) {
   return grid;
 }
 
-function render({ width: WIDTH, height: HEIGHT }, { scale, features }) {
+const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1)
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function chunk(type, data) {
+  const result = Buffer.alloc(data.byteLength + 12);
+  result.writeUInt32BE(data.byteLength, 0);
+  result.write(type, 4, 'ascii');
+  data.copy(result, 8);
+  let crc = 0xffffffff;
+  for (const byte of result.subarray(4, -4))
+    crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
+  result.writeUInt32BE((crc ^ 0xffffffff) >>> 0, result.byteLength - 4);
+  return result;
+}
+
+function encodePngIndexed4(levels, width, height) {
+  const palette = Buffer.alloc((LAND_LEVELS + 1) * 3);
+  for (let i = 0; i <= LAND_LEVELS; i += 1) {
+    const shade = Math.round((i * 255) / LAND_LEVELS);
+    palette[i * 3] = shade;
+    palette[i * 3 + 1] = shade;
+    palette[i * 3 + 2] = shade;
+  }
+  const stride = (width >> 1) + 1;
+  const rows = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    const outRow = y * stride + 1;
+    const inRow = y * width;
+    for (let x = 0; x < width; x += 2) {
+      rows[outRow + (x >> 1)] =
+        (levels[inRow + x] << 4) | levels[inRow + x + 1];
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 4;
+  header[9] = 3;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('PLTE', palette),
+    chunk('IDAT', deflateSync(rows, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function encodePngGray8(values, width, height) {
+  const stride = width + 1;
+  const rows = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    rows.set(values.subarray(y * width, (y + 1) * width), y * stride + 1);
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * Dilate coastal IDs into adjacent ocean texels so 2×2 shader lookups on any
+ * pixel with land > 0 always observe the exact country ID. Prioritizes the
+ * 4-connected neighbors before diagonals to stay symmetric across straits.
+ */
+function bleedCoastalIds(src, width, height, passes) {
+  let cur = new Uint8Array(src);
+  let next = new Uint8Array(src);
+  for (let pass = 0; pass < passes; pass += 1) {
+    next.set(cur);
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      const up = y > 0 ? (y - 1) * width : -1;
+      const down = y < height - 1 ? (y + 1) * width : -1;
+      for (let x = 0; x < width; x += 1) {
+        if (cur[row + x] !== 0) continue;
+        const xm = x === 0 ? width - 1 : x - 1;
+        const xp = x === width - 1 ? 0 : x + 1;
+        const value =
+          cur[row + xm] ||
+          cur[row + xp] ||
+          (up >= 0 ? cur[up + x] : 0) ||
+          (down >= 0 ? cur[down + x] : 0) ||
+          (up >= 0 ? cur[up + xm] : 0) ||
+          (up >= 0 ? cur[up + xp] : 0) ||
+          (down >= 0 ? cur[down + xm] : 0) ||
+          (down >= 0 ? cur[down + xp] : 0);
+        if (value) next[row + x] = value;
+      }
+    }
+    [cur, next] = [next, cur];
+  }
+  return cur;
+}
+
+/**
+ * Fill remaining deep-ocean zeros (already > 2 texels away from any coast and
+ * masked out by land SDF) with deterministic horizontal runs aligned to the
+ * previous row or a coarse column grid for better DEFLATE compression.
+ */
+function straightOceanFill(bled, width, height) {
+  const out = new Uint8Array(bled);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let firstNz = -1;
+    for (let x = 0; x < width; x += 1) {
+      if (out[row + x] !== 0) {
+        firstNz = x;
+        break;
+      }
+    }
+    if (firstNz === -1) {
+      if (y > 0) out.set(out.subarray((y - 1) * width, row), row);
+      continue;
+    }
+    let x = 0;
+    while (x < width) {
+      if (out[row + x] !== 0) {
+        x += 1;
+        continue;
+      }
+      const start = x;
+      while (x < width && out[row + x] === 0) x += 1;
+      const end = x;
+      const leftId = start > 0 ? out[row + start - 1] : 0;
+      const rightId = end < width ? out[row + end] : 0;
+      if (leftId === rightId && leftId !== 0) {
+        out.fill(leftId, row + start, row + end);
+      } else if (leftId === 0) {
+        out.fill(rightId, row + start, row + end);
+      } else if (rightId === 0) {
+        out.fill(leftId, row + start, row + end);
+      } else {
+        let split = -1;
+        if (y > 0) {
+          const prev = (y - 1) * width;
+          for (let k = start; k < end; k += 1) {
+            if (
+              out[prev + k] === rightId &&
+              (k === start || out[prev + k - 1] === leftId)
+            ) {
+              split = k;
+              break;
+            }
+          }
+        }
+        if (split === -1) {
+          const snapped = Math.ceil(start / OCEAN_GRID) * OCEAN_GRID;
+          split = snapped <= end ? snapped : (start + end) >> 1;
+        }
+        out.fill(leftId, row + start, row + split);
+        out.fill(rightId, row + split, row + end);
+      }
+    }
+  }
+  return out;
+}
+
+function render(
+  { width: WIDTH, height: HEIGHT },
+  { scale, features },
+  canonicalIds,
+) {
   const SCAN_WIDTH = WIDTH * SAMPLES;
   const SCAN_HEIGHT = HEIGHT * SAMPLES;
   const countries = new Uint16Array(SCAN_WIDTH * SCAN_HEIGHT);
@@ -175,90 +349,31 @@ function render({ width: WIDTH, height: HEIGHT }, { scale, features }) {
     }
   }
 
-  for (const [index, feature] of features.entries()) {
-    for (const polygon of feature.polygons) rasterize(polygon, index + 1);
+  for (const feature of features) {
+    const id = canonicalIds.get(feature.id);
+    if (!id) throw new Error(`Entidad sin ID canónico: ${feature.id}`);
+    for (const polygon of feature.polygons) rasterize(polygon, id);
   }
-
-  const demoIds = new Uint8Array(features.length + 1);
-  for (const [index, feature] of features.entries()) {
-    if (DEMO_COUNTRIES.has(feature.id)) demoIds[index + 1] = 1;
-  }
-  if (demoIds.reduce((sum, value) => sum + value, 0) !== DEMO_COUNTRIES.size)
-    throw new Error(
-      'La fuente debe contener las tres entidades de demostración.',
-    );
 
   const totalScan = SCAN_WIDTH * SCAN_HEIGHT;
   const landMask = new Uint8Array(totalScan);
-  const demoMask = new Uint8Array(totalScan);
-  const borderMask = new Uint8Array(totalScan);
-  const differs = (other, country) => other !== 0 && other !== country;
-
-  for (let y = 0; y < SCAN_HEIGHT; y += 1) {
-    const row = y * SCAN_WIDTH;
-    const below = Math.min(y + 1, SCAN_HEIGHT - 1) * SCAN_WIDTH;
-    for (let x = 0; x < SCAN_WIDTH; x += 1) {
-      const country = countries[row + x];
-      if (!country) continue;
-      landMask[row + x] = 1;
-      if (demoIds[country]) demoMask[row + x] = 1;
-      const right = x === SCAN_WIDTH - 1 ? 0 : x + 1;
-      if (
-        differs(countries[row + right], country) ||
-        differs(countries[below + x], country)
-      ) {
-        borderMask[row + x] = 1;
-      }
-    }
+  for (let i = 0; i < totalScan; i += 1) {
+    if (countries[i] !== 0) landMask[i] = 1;
   }
 
   const landDistIn = edt2dWrapped(landMask, SCAN_WIDTH, SCAN_HEIGHT, 0);
   const landDistOut = edt2dWrapped(landMask, SCAN_WIDTH, SCAN_HEIGHT, 1);
-  const demoDistIn = edt2dWrapped(demoMask, SCAN_WIDTH, SCAN_HEIGHT, 0);
-  const demoDistOut = edt2dWrapped(demoMask, SCAN_WIDTH, SCAN_HEIGHT, 1);
-  const borderDist = edt2dWrapped(borderMask, SCAN_WIDTH, SCAN_HEIGHT, 1);
 
   const invSamples = 1 / SAMPLES;
   const invSamplesSq = 1 / (SAMPLES * SAMPLES);
-  const stride = WIDTH + 1;
-  const rows = Buffer.alloc(stride * HEIGHT);
-
-  // Build compact indexed palette (<= 256 entries) for all quantized SDF triples
-  const paletteMap = new Map();
-  const paletteEntries = [];
-  const getColorIndex = (l, b, d) => {
-    const key = (l << 10) | (b << 5) | d;
-    let idx = paletteMap.get(key);
-    if (idx === undefined) {
-      if (paletteEntries.length >= 256) {
-        // Fallback: snap border to nearest even level if palette fills
-        const snappedKey = (l << 10) | ((b & ~1) << 5) | d;
-        idx = paletteMap.get(snappedKey);
-        if (idx !== undefined) return idx;
-        return 0;
-      }
-      idx = paletteEntries.length;
-      paletteMap.set(key, idx);
-      paletteEntries.push([
-        Math.round((l * 255) / LAND_LEVELS),
-        Math.round((b * 255) / BORDER_LEVELS),
-        Math.round((d * 255) / DEMO_LEVELS),
-      ]);
-    }
-    return idx;
-  };
-  // Reserve 0 for deep ocean (0,0,0) and 1 for deep land (255,0,0)
-  getColorIndex(0, 0, 0);
-  getColorIndex(LAND_LEVELS, 0, 0);
+  const levels = new Uint8Array(WIDTH * HEIGHT);
+  const ids = new Uint8Array(WIDTH * HEIGHT);
 
   for (let y = 0; y < HEIGHT; y += 1) {
-    const rowOut = y * stride + 1;
+    const scanY0 = y * SAMPLES * SCAN_WIDTH;
+    const scanY1 = (y * SAMPLES + 1) * SCAN_WIDTH;
     for (let x = 0; x < WIDTH; x += 1) {
       let landSdSum = 0;
-      let demoSdSum = 0;
-      let borderDistSum = 0;
-      let borderMin = INF;
-
       for (let sy = 0; sy < SAMPLES; sy += 1) {
         const scanRow = (y * SAMPLES + sy) * SCAN_WIDTH + x * SAMPLES;
         for (let sx = 0; sx < SAMPLES; sx += 1) {
@@ -266,91 +381,42 @@ function render({ width: WIDTH, height: HEIGHT }, { scale, features }) {
           landSdSum += landMask[i]
             ? Math.sqrt(landDistIn[i]) - 0.5
             : -(Math.sqrt(landDistOut[i]) - 0.5);
-          demoSdSum += demoMask[i]
-            ? Math.sqrt(demoDistIn[i]) - 0.5
-            : -(Math.sqrt(demoDistOut[i]) - 0.5);
-          const bd = Math.sqrt(borderDist[i]);
-          if (bd < borderMin) borderMin = bd;
-          borderDistSum += bd;
         }
       }
-
       const landSd = landSdSum * invSamplesSq * invSamples;
-      const demoSd = demoSdSum * invSamplesSq * invSamples;
-      const bDist = Math.max(
-        0,
-        (borderMin * 0.65 + borderDistSum * invSamplesSq * 0.35) * invSamples -
-          0.08,
-      );
-
-      const l = Math.max(
+      levels[y * WIDTH + x] = Math.max(
         0,
         Math.min(
           LAND_LEVELS,
           Math.round((0.5 + (landSd / LAND_SPREAD) * 0.5) * LAND_LEVELS),
         ),
       );
-      const b = Math.max(
-        0,
-        Math.min(
-          BORDER_LEVELS,
-          Math.round((1 - bDist / BORDER_SPREAD) * BORDER_LEVELS),
-        ),
-      );
-      const dRaw = Math.max(
-        0,
-        Math.min(
-          DEMO_LEVELS,
-          Math.round((0.5 + (demoSd / LAND_SPREAD) * 0.5) * DEMO_LEVELS),
-        ),
-      );
-      // Keep demo SDF strictly within land SDF so visited coastlines align seamlessly.
-      const d = Math.min(l, dRaw);
 
-      rows[rowOut + x] = getColorIndex(l, b, d);
+      // 2×2 mode of non-zero IDs so small islands survive downsampling.
+      const sx0 = x * SAMPLES;
+      const a = countries[scanY0 + sx0];
+      const b = countries[scanY0 + sx0 + 1];
+      const c = countries[scanY1 + sx0];
+      const d = countries[scanY1 + sx0 + 1];
+      let chosen;
+      if (a && (a === b || a === c || a === d)) chosen = a;
+      else if (b && (b === c || b === d)) chosen = b;
+      else if (c && c === d) chosen = c;
+      else chosen = a || b || c || d;
+      ids[y * WIDTH + x] = chosen;
     }
   }
 
-  const palette = Buffer.alloc(paletteEntries.length * 3);
-  for (let i = 0; i < paletteEntries.length; i += 1) {
-    palette[i * 3] = paletteEntries[i][0];
-    palette[i * 3 + 1] = paletteEntries[i][1];
-    palette[i * 3 + 2] = paletteEntries[i][2];
-  }
+  const bled = bleedCoastalIds(ids, WIDTH, HEIGHT, BLEED_PASSES);
+  const packedIds = straightOceanFill(bled, WIDTH, HEIGHT);
 
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(WIDTH, 0);
-  header.writeUInt32BE(HEIGHT, 4);
-  header[8] = 8;
-  header[9] = 3;
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', header),
-    chunk('PLTE', palette),
-    chunk('IDAT', deflateSync(rows, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  return {
+    mapPng: encodePngIndexed4(levels, WIDTH, HEIGHT),
+    idsPng: encodePngGray8(packedIds, WIDTH, HEIGHT),
+  };
 }
 
-const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1)
-    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
-});
-function chunk(type, data) {
-  const result = Buffer.alloc(data.byteLength + 12);
-  result.writeUInt32BE(data.byteLength, 0);
-  result.write(type, 4, 'ascii');
-  data.copy(result, 8);
-  let crc = 0xffffffff;
-  for (const byte of result.subarray(4, -4))
-    crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
-  result.writeUInt32BE((crc ^ 0xffffffff) >>> 0, result.byteLength - 4);
-  return result;
-}
-
-for (const variant of variants) {
+async function loadVariant(variant) {
   const source = await readFile(
     new URL(`./geo/${variant.source}`, import.meta.url),
   );
@@ -362,22 +428,67 @@ for (const variant of variants) {
     geometry.version !== 1 ||
     geometry.scale !== 10_000 ||
     geometry.features?.length !== variant.featureCount ||
-    geometry.features.length >= 65_535
+    geometry.features.length >= 256
   )
     throw new Error('Fuente Natural Earth incompatible.');
-  const png = render(variant, geometry);
-  process.stdout.write(
-    `ATLAS ${variant.file}: ${variant.width}×${variant.height}, ${png.byteLength} bytes, SHA-256 ${createHash('sha256').update(png).digest('hex')}\n`,
-  );
-  if (png.byteLength > variant.budget)
-    throw new Error(
-      `La máscara ${variant.file} supera su presupuesto (${png.byteLength} > ${variant.budget}).`,
+  return geometry;
+}
+
+const geometries = new Map();
+for (const variant of variants) {
+  geometries.set(variant.source, await loadVariant(variant));
+}
+
+const detailGeometry = geometries.get(DETAIL_SOURCE);
+const detailCodes = detailGeometry.features.map((feature) => feature.id);
+const sortedCodes = [...new Set(detailCodes)].sort();
+if (sortedCodes.length !== detailCodes.length || sortedCodes.length > 255)
+  throw new Error('IDs de Natural Earth duplicados o fuera de rango uint8.');
+
+const canonicalIds = new Map(
+  sortedCodes.map((code, index) => [code, index + 1]),
+);
+for (const variant of variants) {
+  const codes = geometries.get(variant.source).features.map((f) => f.id);
+  if (new Set(codes).size !== codes.length)
+    throw new Error(`IDs duplicados en ${variant.source}.`);
+  for (const code of codes) {
+    if (!canonicalIds.has(code))
+      throw new Error(`Falta ${code} en la tabla canónica.`);
+  }
+}
+for (const code of DEMO_COUNTRIES) {
+  if (!canonicalIds.has(code))
+    throw new Error(`Falta el país de ejemplo ${code}.`);
+}
+process.stdout.write(
+  `ATLAS canonical IDs (${canonicalIds.size}): ${DEMO_COUNTRIES.map((code) => `${code}=${canonicalIds.get(code)}`).join(', ')}\n`,
+);
+
+for (const variant of variants) {
+  const geometry = geometries.get(variant.source);
+  const { mapPng, idsPng } = render(variant, geometry, canonicalIds);
+  const combined = mapPng.byteLength + idsPng.byteLength;
+  const outputs = [
+    { file: variant.mapFile, png: mapPng },
+    { file: variant.idsFile, png: idsPng },
+  ];
+  for (const { file, png } of outputs) {
+    process.stdout.write(
+      `ATLAS ${file}: ${variant.width}×${variant.height}, ${png.byteLength} bytes, SHA-256 ${createHash('sha256').update(png).digest('hex')}\n`,
     );
-  const output = new URL(`../public/maps/${variant.file}`, import.meta.url);
-  if (args[0] === '--check') {
-    if (!(await readFile(output)).equals(png))
-      throw new Error('Regenera los PNG con node scripts/prepare-map.mjs.');
-  } else {
-    await writeFile(output, png);
+  }
+  if (combined > variant.budget)
+    throw new Error(
+      `Las capas de ${variant.mapFile} superan su presupuesto combinado (${combined} > ${variant.budget}).`,
+    );
+  for (const { file, png } of outputs) {
+    const output = new URL(`../public/maps/${file}`, import.meta.url);
+    if (args[0] === '--check') {
+      if (!(await readFile(output)).equals(png))
+        throw new Error('Regenera los PNG con node scripts/prepare-map.mjs.');
+    } else {
+      await writeFile(output, png);
+    }
   }
 }

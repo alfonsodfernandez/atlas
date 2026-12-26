@@ -13,7 +13,9 @@ function mapHash(file: string): string {
 }
 
 const mapVersion = mapHash('atlas-map.png');
+const idsVersion = mapHash('atlas-ids.png');
 const detailVersion = mapHash('atlas-map-detail.png');
+const detailIdsVersion = mapHash('atlas-ids-detail.png');
 
 const cspContent =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; connect-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
@@ -26,29 +28,34 @@ const glslIds: Record<string, string> = {
   vNormal: 'e',
   vFacing: 'f',
   outColor: 'o',
+  fcPair: 'H',
   mask: 'm',
-  landWidth: 'g',
   landAa: 'h',
   land: 'l',
   coast: 'k',
-  demoWidth: 'p',
-  demoAa: 'q',
-  demo: 'r',
-  demoEdge: 's',
+  idSize: 'z',
+  tc: 't',
+  p0: 'p',
+  fc: 'Z',
+  cornerIds: 'i',
+  weights: 'u',
+  groupSums: 'q',
+  idx: 'I',
+  maxW: 'W',
+  fillAa: 'F',
+  blendWeights: 'v',
+  fillSum: 'D',
+  countryRgb: 'R',
   normal: 'n',
-  texelsPerPixel: 't',
-  borderLo: 'u',
-  borderAa: 'v',
-  interiorBorder: 'w',
+  texelsPerPixel: 'N',
+  fineBorder: 'E',
+  coarseBorder: 'O',
+  interiorBorder: 'J',
   borders: 'B',
-  lon: 'L',
   lat: 'A',
-  sinLon: 'S',
-  sinLat: 'T',
-  meridian: 'M',
-  parallel: 'P',
+  sinGrid: 'S',
+  gridLine: 'M',
   graticule: 'G',
-  hovered: 'H',
   color: 'C',
 };
 const glslIdPattern = new RegExp(
@@ -86,7 +93,7 @@ function compactGlsl(source: string): string {
             .replace(glslIdPattern, (name) => glslIds[name] ?? name)
             .replace(/\b(\d+)\.0(?![\d])/g, '$1.')
             .replace(/(?<![\w.])0\.(\d+)/g, '.$1')
-            .replace(/\s*([{}()[\];,=+\-*/<>!&|?:])\s*/g, '$1')
+            .replace(/\s*([{}()[\];,=+\-*/%<>!&|?:])\s*/g, '$1')
             .replace(/\s+/g, ' '),
     )
     .join('\n');
@@ -101,10 +108,9 @@ function atlasBuildPlugin(): Plugin {
       outDir = resolve(config.root, config.build.outDir);
     },
     transformIndexHtml(html, ctx) {
-      let result = html.replace(
-        'maps/atlas-map.png"',
-        `maps/atlas-map.png?v=${mapVersion}"`,
-      );
+      let result = html
+        .replace('maps/atlas-map.png"', `maps/atlas-map.png?v=${mapVersion}"`)
+        .replace('maps/atlas-ids.png"', `maps/atlas-ids.png?v=${idsVersion}"`);
       if (ctx.bundle) {
         result = result.replace(
           '</head>',
@@ -140,9 +146,15 @@ export default defineConfig({
   publicDir,
   define: {
     __ATLAS_MAP_V__: JSON.stringify(mapVersion),
+    __ATLAS_IDS_V__: JSON.stringify(idsVersion),
     __ATLAS_DETAIL_V__: JSON.stringify(detailVersion),
+    __ATLAS_DETAIL_IDS_V__: JSON.stringify(detailIdsVersion),
   },
   plugins: [atlasBuildPlugin()],
+  build: {
+    target: 'es2022',
+    modulePreload: { polyfill: false },
+  },
   server: { strictPort: true },
   preview: { strictPort: true },
 });
