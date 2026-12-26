@@ -23,6 +23,7 @@
     "build": "npm run typecheck && npm run build --workspace @atlas/web && npm run check:bundle",
     "check:bundle": "node scripts/check-bundle.mjs",
     "measure:runtime": "node scripts/measure-runtime.mjs",
+    "prepare:geo": "node scripts/prepare-geo.mjs",
     "preview": "npm run preview --workspace @atlas/web -- --host 0.0.0.0",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
