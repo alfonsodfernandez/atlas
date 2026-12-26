@@ -22,6 +22,7 @@
     "dev": "npm run dev --workspace @atlas/web -- --host 0.0.0.0",
     "build": "npm run typecheck && npm run build --workspace @atlas/web && npm run check:bundle",
     "check:bundle": "node scripts/check-bundle.mjs",
+    "ingest": "tsx scripts/ingest.ts",
     "measure:runtime": "node scripts/measure-runtime.mjs",
     "prepare:geo": "node scripts/prepare-geo.mjs",
     "preview": "npm run preview --workspace @atlas/web -- --host 0.0.0.0",
