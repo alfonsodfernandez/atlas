@@ -6,6 +6,10 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "dependencies": {
+    "@atlas/geo": "0.0.0",
+    "zod": "^4.6.7"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
   }
