@@ -31,8 +31,11 @@ export function installGlobeInput(
   resize: () => void,
   isReady: () => boolean,
   countryAt: (lon: number, lat: number) => string | null,
+  markerAt: (x: number, y: number) => string | null,
   setHover: (code: string | null) => void,
+  setHoverMarker: (id: string | null) => void,
   onSelect: ((code: string | null) => void) | undefined,
+  onSelectMarker: ((id: string | null) => void) | undefined,
   onLost: () => void,
   onRestored: () => void,
   onVis: (visible: boolean) => void,
@@ -56,6 +59,14 @@ export function installGlobeInput(
       canvas.style.cursor = 'grabbing';
       return;
     }
+    const markerId = markerAt(x, y);
+    if (markerId) {
+      setHoverMarker(markerId);
+      setHover(null);
+      canvas.style.cursor = 'pointer';
+      return;
+    }
+    setHoverMarker(null);
     const hit = pickGlobe(cam, canvas, x, y, cam.pickA);
     const code = hit ? countryAt(hit.longitude, hit.latitude) : null;
     setHover(code);
@@ -145,19 +156,26 @@ export function installGlobeInput(
     if (tap && isReady()) {
       cam.vx = 0;
       cam.vy = 0;
-      const hit = pickGlobe(
-        cam,
-        canvas,
-        event.clientX,
-        event.clientY,
-        cam.pickA,
-      );
-      const country = hit ? countryAt(hit.longitude, hit.latitude) : null;
-      if (country) {
-        setHover(country);
-        onSelect?.(country);
-      } else if (hit) {
-        onSelect?.(null);
+      const markerId = markerAt(event.clientX, event.clientY);
+      if (markerId) {
+        setHoverMarker(null);
+        setHover(null);
+        onSelectMarker?.(markerId);
+      } else {
+        const hit = pickGlobe(
+          cam,
+          canvas,
+          event.clientX,
+          event.clientY,
+          cam.pickA,
+        );
+        const country = hit ? countryAt(hit.longitude, hit.latitude) : null;
+        if (country) {
+          setHover(country);
+          onSelect?.(country);
+        } else if (hit) {
+          onSelect?.(null);
+        }
       }
     } else if (pointers.size === 0 && performance.now() - cam.dragAt > 80) {
       cam.vx = 0;
@@ -178,6 +196,7 @@ export function installGlobeInput(
   listen(canvas, 'pointerleave', (() => {
     if (pointers.size === 0) {
       setHover(null);
+      setHoverMarker(null);
       canvas.style.cursor = 'default';
     }
   }) as EventListener);

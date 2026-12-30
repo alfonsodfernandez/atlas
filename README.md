@@ -6,16 +6,18 @@ Maps Timeline, con el tratamiento de datos en tu propio ordenador.
 
 El globo es la escena principal de ATLAS. La interfaz nativa en TypeScript y CSS
 agrupa los controles alrededor de una Tierra dibujada con WebGL 2. La cartografía
-usa colores planos y fronteras simplificadas de Natural Earth.
+usa colores planos y fronteras simplificadas de Natural Earth junto con nombres
+y coordenadas de ciudades de GeoNames.
 
-**Modo de ejemplo:** España (`ESP`), México (`MEX`) y Japón (`JPN`) son tres
-países ficticios de demostración. La importación de Timeline y el tratamiento
-del historial personal siguen pendientes de las fases de datos.
+**Datos sintéticos:** la interfaz actual visualiza `public/data/atlas.json`, un
+archivo **sintético e inventado** de 9 países, 13 ciudades, 8 viajes, 12 vuelos
+y 9 trayectos terrestres generado desde TypeScript. No representa el historial
+personal de Alfonso.
 
 La hoja de ruta y las instrucciones de desarrollo están en [PLAN.md](PLAN.md)
 y [AGENTS.md](AGENTS.md).
 
-![ATLAS con el globo centrado y España resaltada en el modo de ejemplo](docs/images/globo-atlas.png)
+![ATLAS con el globo centrado mostrando el dataset sintético, coropleta, arcos de vuelo y agrupaciones de ciudades](docs/images/globo-atlas.png)
 
 [Vista móvil](docs/images/globo-atlas-movil.png).
 
@@ -55,52 +57,59 @@ y revisión de origen en [docs/performance/](docs/performance/).
 
 Arrastra para girar la Tierra y usa la rueda o los controles de zoom para
 acercarte. En móvil puedes usar los gestos táctiles. Los controles permiten
-volver a la vista inicial, cambiar la inclinación y activar o desactivar las
-fronteras.
+volver a la vista inicial, cambiar la inclinación, pausar/reanudar la rotación
+y activar o desactivar las capas de **Vuelos**, **Terrestre**, **Ciudades** y
+**Fronteras**.
 
-La cabecera identifica el modo **«3 países · Ejemplo»**. En el panel de ejemplo,
-los botones **Ver España**, **Ver México** y **Ver Japón** centran la cámara en
-cada país. **Mostrar ejemplo** activa o desactiva los colores de esta
-demostración. Ese control no importa ni modifica un historial personal.
+La cabecera muestra el resumen (**«9 países · 13 ciudades · 8 viajes»**) junto
+con la etiqueta **«Sintético»**. Desde el índice lateral, el diálogo de resumen
+o pulsando directamente sobre el globo puedes inspeccionar un país o una ciudad:
+el panel lateral (hoja inferior en móvil) muestra días, visitas, periodo,
+ciudades, viajes relacionados y conexiones aéreas o terrestres. Las agrupaciones
+de ciudades se amplían al pulsarlas. El control **Colorear países por días**
+activa o desactiva la escala coroplética de terracota.
 
 Puedes enfocar el globo con Tab: las flechas mueven la cámara, `+` y `−` controlan
-el zoom, y `Home` recupera la vista inicial. La rotación lenta se detiene al
-interactuar y respeta `prefers-reduced-motion`. Desde **Ayuda** se accede a las
-instrucciones, la privacidad y la alternativa accesible. Si WebGL no está
-disponible, la información y el reintento siguen siendo accesibles.
+el zoom, `V` vuelos, `G` terrestre, `C` ciudades, `F` fronteras, `T` inclinación,
+`Espacio` rotación, `Esc` cierra el detalle y `Home` recupera la vista inicial.
+La rotación lenta se detiene al interactuar y respeta `prefers-reduced-motion`.
+Desde **Ayuda** se accede a las instrucciones, la privacidad y la **Vista
+accesible**, que lista los 9 países y 13 ciudades incluso sin WebGL.
 
 La primera vista carga dos recursos locales de 1024 × 512 píxeles derivados de
 Natural Earth 1:110m: tierra SDF (`atlas-map.png`, 14.232 bytes) e IDs canónicos
-(`atlas-ids.png`, 7.887 bytes). Al acercarte, el visor solicita el par de
-detalle de 2048 × 1024 procedente de la fuente 1:50m (`atlas-map-detail.png`,
-42.393 bytes y `atlas-ids-detail.png`, 18.749 bytes) para reconstruir costas,
-fronteras híbridas y relleno por LUT GPU en una sola pasada WebGL.
-Los polígonos se procesan al generar los recursos; el navegador utiliza los PNG.
+(`atlas-ids.png`, 7.887 bytes), además de `data/atlas.json` (20.529 bytes bruto,
+3.022 bytes con gzip). Al acercarte, el visor solicita el par de detalle de
+2048 × 1024 procedente de la fuente 1:50m (`atlas-map-detail.png`, 42.393 bytes
+y `atlas-ids-detail.png`, 18.749 bytes) para reconstruir costas, fronteras
+híbridas y relleno por LUT GPU. Los polígonos se procesan al generar los
+recursos; el navegador utiliza los PNG.
 [Procedencia, licencia y generación](docs/cartografia.md).
 
 Estas máscaras son para visualización. No prometen precisión topológica ni
 sirven para decidir el país de una visita junto a una frontera o en el mar.
-Las 177 y 242 entidades de las fuentes cartográficas son distintas de los tres
-países ficticios del ejemplo.
+Las 177 y 242 entidades de las fuentes cartográficas son distintas de los 9
+países sintéticos del dataset actual.
 
 ## Rendimiento
 
-El globo mantiene una pasada WebGL por fotograma a resolución nativa HiDPI
-(hasta `devicePixelRatio` 2) y reutiliza la geometría y los recursos de GPU.
-Las capas de tierra SDF e IDs canónicos se generan de antemano; el detalle
-adicional se solicita al hacer zoom, en lugar de precargarlo en la primera
-vista.
+El globo utiliza WebGL 2 nativo con prueba de profundidad y entre **1 y 3
+llamadas de dibujo** por fotograma (tierra, cintas de vuelos/trayectos y
+marcadores con clustering según las capas activas), a resolución HiDPI hasta
+`devicePixelRatio` 2. Las capas de tierra SDF e IDs canónicos se generan de
+antemano; el detalle adicional se solicita al hacer zoom, en lugar de
+precargarlo en la primera vista.
 
 La escena se dibuja bajo demanda cuando cambia, durante inercia/vuelos en arco o
 mientras está activa la rotación. La animación se pausa cuando el visor no está
 visible y se respetan las preferencias de movimiento reducido. Los controles y
 paneles usan el DOM nativo.
 
-La primera vista descarga unos **41 KB** de recursos (40.853 bytes estimados
-en compilación, con 38.704 bytes de JS bruto y 15.355 bytes con gzip).
-`npm run build` comprueba los límites de 40 KiB de JavaScript bruto, 15 KiB de
-JavaScript con gzip, 44 KiB de carga inicial y 64 KiB para el detalle diferido.
-[Mediciones y método](docs/performance/).
+La primera vista estima **53.818 bytes** de descarga inicial (JS, CSS y
+`data/atlas.json` con gzip más los dos mapas base; 65.045 bytes de JS bruto y
+23.931 bytes con gzip). `npm run build` comprueba los límites de 64 KiB de
+JavaScript bruto, 24 KiB de JavaScript con gzip, 56 KiB de carga inicial y
+64 KiB para el detalle diferido. [Mediciones y método](docs/performance/).
 
 ## Privacidad
 
@@ -137,9 +146,9 @@ El contrato previsto para la Fase 2 es publicar únicamente
 
 ## Cargar tus datos
 
-La CLI offline de la **Fase 2** ya está operativa en local. La interfaz web
-actual (Fase 1) sigue mostrando únicamente el ejemplo ficticio `ESP`/`MEX`/`JPN`
-hasta la Fase 3; el formulario local en navegador llegará en la Fase 5.
+La CLI offline de la **Fase 2** ya está operativa en local y el visor de la
+**Fase 3** renderiza `public/data/atlas.json` (actualmente sintético). El
+formulario local en navegador llegará en la Fase 5.
 
 1. Consulta los formatos actuales y sus fuentes en
    [docs/formatos-timeline.md](docs/formatos-timeline.md) y guarda tu JSON o ZIP
@@ -224,6 +233,7 @@ Nginx. Publica únicamente el build estático.
 
 ## Próximo hito
 
-Tras validar esta reescritura y su publicación, la Fase 2 investigará los formatos
-actuales de Timeline y construirá el pipeline de datos sintéticos, geocodificación
-offline y saneado. Explorar el globo actual no requiere exportar tu historial.
+Tras integrar la Fase 3, la **Fase 4** incorporará línea de tiempo interactiva
+con reproducción, lista de viajes con tours de cámara, filtros por año,
+continente y transporte, búsqueda y enlaces directos por país o viaje. Explorar
+el globo actual utiliza únicamente datos sintéticos.

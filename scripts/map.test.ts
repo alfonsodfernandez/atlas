@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { texts } from '../apps/web/src/texts';
 
 function readPng(name: string) {
   const bytes = readFileSync(
@@ -148,10 +147,18 @@ describe('capas cartográficas de ATLAS', () => {
   it.each(levels)(
     '$label distingue tierra, océano, antimeridiano e IDs canónicos consistentes',
     ({ map, ids }) => {
-      const demoIds = Object.fromEntries(
-        texts.es.demo.countries.map((country) => [country.code, country.id]),
+      const atlas = JSON.parse(
+        readFileSync(
+          new URL('../public/data/atlas.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { countries: Array<{ iso2: string; mapId: number }> };
+      const sampleIds = Object.fromEntries(
+        atlas.countries
+          .filter((c) => ['ES', 'MX', 'JP'].includes(c.iso2))
+          .map((c) => [c.iso2, c.mapId]),
       );
-      expect(demoIds).toEqual({ ES: 67, MX: 140, JP: 111 });
+      expect(sampleIds).toEqual({ ES: 67, MX: 140, JP: 111 });
 
       for (const [longitude, latitude, expectedId] of [
         [-3.7, 40.42, 67], // Madrid (ESP)

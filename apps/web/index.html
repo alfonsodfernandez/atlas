@@ -21,14 +21,20 @@
       as="fetch"
       crossorigin="anonymous"
     />
+    <link
+      rel="preload"
+      href="%BASE_URL%data/atlas.json"
+      as="fetch"
+      crossorigin="anonymous"
+    />
     <meta
       name="description"
-      content="Atlas: explora el mundo en un globo interactivo y recorre tres países de ejemplo."
+      content="Atlas: explora un globo terráqueo interactivo con países, ciudades, vuelos y trayectos terrestres a partir de un dataset sintético saneado."
     />
     <meta property="og:title" content="ATLAS — Explora el mundo" />
     <meta
       property="og:description"
-      content="Atlas: explora el mundo en un globo interactivo y recorre tres países de ejemplo."
+      content="Atlas: explora un globo terráqueo interactivo con países, ciudades, vuelos y trayectos terrestres a partir de un dataset sintético saneado."
     />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="es_ES" />
@@ -88,8 +94,9 @@
           terráqueo interactivo.
         </p>
         <p>
-          Esta versión solo incluye tres países de ejemplo ficticios (España,
-          México y Japón) y no contiene datos personales.
+          El archivo de datos incluido por defecto contiene únicamente registros
+          sintéticos inventados para desarrollo y no representa el historial
+          personal de ninguna persona.
         </p>
         <p>
           Cartografía simplificada de
@@ -98,6 +105,13 @@
             target="_blank"
             rel="noopener noreferrer"
             >Natural Earth</a
+          >
+          y ciudades de
+          <a
+            href="https://www.geonames.org/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GeoNames</a
           >.
         </p>
       </main>

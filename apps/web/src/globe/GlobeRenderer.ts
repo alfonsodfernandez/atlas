@@ -18,8 +18,24 @@ import {
 } from './camera';
 import { createEarthMesh } from './geometry';
 import { installGlobeInput } from './input';
+import {
+  buildRouteMesh,
+  clusterCities,
+  MARKER_STRIDE,
+  packMarkerVertices,
+  pickMarkerScreen,
+  ROUTE_STRIDE,
+  zoomLodBucket,
+} from './layers';
 import { clamp, degrees, homeRange, wrapLongitude } from './math';
-import { earthFragment, earthVertex } from './shaders';
+import {
+  earthFragment,
+  earthVertex,
+  markerFragment,
+  markerVertex,
+  routeFragment,
+  routeVertex,
+} from './shaders';
 import {
   fetchMapPair,
   PALETTE_SIZE,
@@ -32,22 +48,48 @@ import {
 } from './textures';
 import { copy } from '../texts';
 import type {
+  CountryEntry,
   CountryStyle,
+  GlobeCity,
+  GlobeFlight,
+  GlobeGroundLeg,
   GlobeHandle,
+  GlobeMarker,
   GlobeProps,
+  GlobeSelection,
   GlobeStatus,
 } from './types';
 
 interface Graphics extends TextureTargets {
+  earthProg: WebGLProgram;
+  earthVao: WebGLVertexArrayObject;
   mvp: WebGLUniformLocation | null;
   eye: WebGLUniformLocation | null;
   borders: WebGLUniformLocation | null;
   count: number;
+  routeProg: WebGLProgram;
+  routeVao: WebGLVertexArrayObject;
+  routeVbo: WebGLBuffer;
+  routeIbo: WebGLBuffer;
+  routeMvp: WebGLUniformLocation | null;
+  routeViewport: WebGLUniformLocation | null;
+  routeTime: WebGLUniformLocation | null;
+  routePulse: WebGLUniformLocation | null;
+  routeIndexCount: number;
+  routeUseUint32: boolean;
+  markerProg: WebGLProgram;
+  markerVao: WebGLVertexArrayObject;
+  markerVbo: WebGLBuffer;
+  markerMvp: WebGLUniformLocation | null;
+  markerEye: WebGLUniformLocation | null;
+  markerDpr: WebGLUniformLocation | null;
+  markerCount: number;
 }
 
 const DEMO_COLOR: readonly [number, number, number] = [197, 95, 62];
+const PULSE_WINDOW_MS = 2_200;
 
-/** One opaque cartographic globe, drawn only when needed. */
+/** Cartographic WGS84 globe with dynamic choropleth, routes, and clustered city markers. */
 export default function createGlobeRenderer(
   host: HTMLElement,
   options: GlobeProps,
@@ -58,18 +100,33 @@ export default function createGlobeRenderer(
   const gpuCleanup: Array<() => void> = [];
   const pointers = new Map();
   const cam = createCameraState(options.autoRotate, options.reducedMotion);
-  const demoStyles: CountryStyle[] = options.countries.map((c) => ({
-    id: c.id,
-    color: DEMO_COLOR,
-  }));
   const palette = new Uint8Array(PALETTE_SIZE * 4);
   const onAnimationFrame = (time: number) => frame(time);
 
+  let countryEntries: readonly CountryEntry[] = options.countries;
+  let demoStyles: CountryStyle[] = countryEntries.map((c) => ({
+    id: c.id,
+    color: DEMO_COLOR,
+  }));
+  let cities: readonly GlobeCity[] = [];
+  let flights: readonly GlobeFlight[] = [];
+  let groundLegs: readonly GlobeGroundLeg[] = [];
+  let markers: GlobeMarker[] = [];
+  let markerVerts: Float32Array | null = null;
+  let selection: GlobeSelection = null;
   let bordersVisible = options.bordersVisible;
   let demoVisible = options.demoVisible;
+  let flightsVisible = options.flightsVisible ?? true;
+  let groundVisible = options.groundVisible ?? true;
+  let citiesVisible = options.citiesVisible ?? true;
   let customStyles: readonly CountryStyle[] | null = null;
   let hoverCode: string | null = null;
   let hoverId = 0;
+  let hoverMarkerId: string | null = null;
+  let lastLod = -1;
+  let routesDirty = true;
+  let markersDirty = true;
+  let flightPulseUntil = 0;
   let gl: WebGL2RenderingContext | null = null;
   let gpu: Graphics | null = null;
   let activeMap: MapPair | null = null;
@@ -89,6 +146,7 @@ export default function createGlobeRenderer(
   let lastFrame = 0;
   let dirty = true;
   let frames = 0;
+  let lastDraws = 0;
   let status: GlobeStatus = { state: 'loading' };
   let disposeInput = () => {};
 
@@ -122,21 +180,82 @@ export default function createGlobeRenderer(
     scheduleFrame();
   };
 
+  const triggerPulse = (): void => {
+    if (cam.reduced || !flightsVisible || flights.length === 0) {
+      flightPulseUntil = 0;
+      return;
+    }
+    flightPulseUntil = performance.now() + PULSE_WINDOW_MS;
+    scheduleFrame();
+  };
+
   const syncPalette = (): void => {
     if (!gl || !gpu || lost) return;
+    const activeStyles = demoVisible ? (customStyles ?? demoStyles) : [];
     gpu.palette = uploadPaletteTexture(
       gl,
       gpu.palette,
       palette,
-      customStyles ?? (demoVisible ? demoStyles : []),
+      activeStyles,
       hoverId,
       customStyles === null,
     );
   };
 
+  const uploadRoutes = (): void => {
+    if (!gl || !gpu || lost) return;
+    const mesh = buildRouteMesh(
+      flights,
+      groundLegs,
+      flightsVisible,
+      groundVisible,
+      selection,
+    );
+    gl.bindVertexArray(gpu.routeVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.routeVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpu.routeIbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.DYNAMIC_DRAW);
+    gpu.routeIndexCount = mesh.indexCount;
+    gpu.routeUseUint32 = mesh.useUint32;
+    host.dataset.routeCount = String(mesh.routeCount);
+    routesDirty = false;
+  };
+
+  const rebuildClusters = (force = false): void => {
+    const lod = zoomLodBucket(cam.orbit.range);
+    if (!force && lod === lastLod) return;
+    lastLod = lod;
+    markers = cities.length > 0 ? clusterCities(cities, cam.orbit.range) : [];
+    const clusters = markers.filter((m) => m.kind === 'cluster').length;
+    host.dataset.markerCount = String(markers.length);
+    host.dataset.clusterCount = String(clusters);
+    markersDirty = true;
+  };
+
+  const uploadMarkers = (): void => {
+    if (!gl || !gpu || lost) return;
+    if (!citiesVisible || markers.length === 0) {
+      gpu.markerCount = 0;
+      markersDirty = false;
+      return;
+    }
+    markerVerts = packMarkerVertices(
+      markers,
+      selection,
+      hoverMarkerId,
+      markerVerts,
+    );
+    gl.bindVertexArray(gpu.markerVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.markerVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, markerVerts, gl.DYNAMIC_DRAW);
+    gpu.markerCount = markers.length;
+    markersDirty = false;
+  };
+
   const setHover = (code: string | null): void => {
     const nextId = code
-      ? (options.countries.find((c) => c.code === code)?.id ?? 0)
+      ? (countryEntries.find((c) => c.code === code)?.id ?? 0)
       : 0;
     const nextCode = nextId ? code : null;
     if (hoverCode === nextCode) return;
@@ -150,12 +269,36 @@ export default function createGlobeRenderer(
     options.onHoverCountry?.(nextCode);
   };
 
+  const setHoverMarker = (id: string | null): void => {
+    if (hoverMarkerId === id) return;
+    hoverMarkerId = id;
+    host.dataset.hoveredMarker = id ?? '';
+    markersDirty = true;
+    const found = id ? (markers.find((m) => m.id === id) ?? null) : null;
+    options.onHoverMarker?.(found);
+    redraw();
+  };
+
   const countryAt = (longitude: number, latitude: number): string | null => {
-    if ((!demoVisible && customStyles === null) || !layers) return null;
+    if (!demoVisible || !layers) return null;
     const id = pickCountryId(layers.pick, layerW, layerH, longitude, latitude);
-    return id
-      ? (options.countries.find((c) => c.id === id)?.code ?? null)
-      : null;
+    return id ? (countryEntries.find((c) => c.id === id)?.code ?? null) : null;
+  };
+
+  const markerAt = (clientX: number, clientY: number): string | null => {
+    if (!citiesVisible || markers.length === 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    const hit = pickMarkerScreen(
+      markers,
+      cam.mvp,
+      cam.pose.eye,
+      clientX,
+      clientY,
+      rect,
+      selection,
+      hoverMarkerId,
+    );
+    return hit ? hit.id : null;
   };
 
   const own = <T>(res: T | null, free: (item: T) => void): T => {
@@ -199,11 +342,15 @@ export default function createGlobeRenderer(
     return created;
   };
 
-  const buffer = (target: number, data: ArrayBufferView): WebGLBuffer => {
+  const buffer = (
+    target: number,
+    data: ArrayBufferView | null,
+    usage: number = gl!.STATIC_DRAW,
+  ): WebGLBuffer => {
     const context = gl!;
     const created = own(context.createBuffer(), (b) => context.deleteBuffer(b));
     context.bindBuffer(target, created);
-    context.bufferData(target, data, context.STATIC_DRAW);
+    if (data) context.bufferData(target, data, usage);
     return created;
   };
 
@@ -215,12 +362,12 @@ export default function createGlobeRenderer(
   const createGraphics = (): void => {
     const context = gl!;
     releaseGraphics();
-    const compiled = program(earthVertex, earthFragment);
+    const earthProg = program(earthVertex, earthFragment);
     const mesh = createEarthMesh();
-    const sphereVao = own(context.createVertexArray(), (v) =>
+    const earthVao = own(context.createVertexArray(), (v) =>
       context.deleteVertexArray(v),
     );
-    context.bindVertexArray(sphereVao);
+    context.bindVertexArray(earthVao);
     buffer(context.ARRAY_BUFFER, mesh.vertices);
     buffer(context.ELEMENT_ARRAY_BUFFER, mesh.indices);
     for (const [location, length, offset] of [
@@ -238,35 +385,119 @@ export default function createGlobeRenderer(
         offset!,
       );
     }
-    const loc = (name: string) => context.getUniformLocation(compiled, name);
+
+    const routeProg = program(routeVertex, routeFragment);
+    const routeVao = own(context.createVertexArray(), (v) =>
+      context.deleteVertexArray(v),
+    );
+    context.bindVertexArray(routeVao);
+    const routeVbo = buffer(context.ARRAY_BUFFER, null, context.DYNAMIC_DRAW);
+    const routeIbo = buffer(
+      context.ELEMENT_ARRAY_BUFFER,
+      null,
+      context.DYNAMIC_DRAW,
+    );
+    const routeStrideBytes = ROUTE_STRIDE * 4;
+    for (const [loc, len, off] of [
+      [0, 3, 0],
+      [1, 3, 12],
+      [2, 1, 24],
+      [3, 1, 28],
+      [4, 1, 32],
+      [5, 1, 36],
+      [6, 1, 40],
+    ]) {
+      context.enableVertexAttribArray(loc!);
+      context.vertexAttribPointer(
+        loc!,
+        len!,
+        context.FLOAT,
+        false,
+        routeStrideBytes,
+        off!,
+      );
+    }
+
+    const markerProg = program(markerVertex, markerFragment);
+    const markerVao = own(context.createVertexArray(), (v) =>
+      context.deleteVertexArray(v),
+    );
+    context.bindVertexArray(markerVao);
+    const markerVbo = buffer(context.ARRAY_BUFFER, null, context.DYNAMIC_DRAW);
+    const markerStrideBytes = MARKER_STRIDE * 4;
+    for (const [loc, len, off] of [
+      [0, 3, 0],
+      [1, 3, 12],
+      [2, 1, 24],
+      [3, 1, 28],
+    ]) {
+      context.enableVertexAttribArray(loc!);
+      context.vertexAttribPointer(
+        loc!,
+        len!,
+        context.FLOAT,
+        false,
+        markerStrideBytes,
+        off!,
+      );
+    }
+
+    const locE = (name: string) => context.getUniformLocation(earthProg, name);
+    const locR = (name: string) => context.getUniformLocation(routeProg, name);
+    const locM = (name: string) => context.getUniformLocation(markerProg, name);
     const graphics: Graphics = {
-      mvp: loc('uMvp'),
-      eye: loc('uEye'),
-      borders: loc('uBorders'),
+      earthProg,
+      earthVao,
+      mvp: locE('uMvp'),
+      eye: locE('uEye'),
+      borders: locE('uBorders'),
       map: null,
       ids: null,
       palette: null,
       count: mesh.indices.length,
+      routeProg,
+      routeVao,
+      routeVbo,
+      routeIbo,
+      routeMvp: locR('uMvp'),
+      routeViewport: locR('uViewport'),
+      routeTime: locR('uTime'),
+      routePulse: locR('uPulse'),
+      routeIndexCount: 0,
+      routeUseUint32: false,
+      markerProg,
+      markerVao,
+      markerVbo,
+      markerMvp: locM('uMvp'),
+      markerEye: locM('uEye'),
+      markerDpr: locM('uDpr'),
+      markerCount: 0,
     };
     gpu = graphics;
     gpuCleanup.push(() => {
       for (const tex of [graphics.map, graphics.ids, graphics.palette])
         if (tex) context.deleteTexture(tex);
     });
-    context.useProgram(compiled);
+    context.useProgram(earthProg);
     for (const [name, unit] of [
       ['uMap', 0],
       ['uIds', 1],
       ['uPalette', 2],
     ] as const)
-      context.uniform1i(loc(name), unit);
+      context.uniform1i(locE(name), unit);
     context.uniform1i(graphics.borders, Number(bordersVisible));
     context.clearColor(243 / 255, 239 / 255, 230 / 255, 1);
-    context.disable(context.BLEND);
-    context.disable(context.DEPTH_TEST);
+    context.enable(context.DEPTH_TEST);
+    context.depthFunc(context.LEQUAL);
+    context.blendFunc(context.SRC_ALPHA, context.ONE_MINUS_SRC_ALPHA);
     context.enable(context.CULL_FACE);
     context.cullFace(context.BACK);
     syncPalette();
+    routesDirty = true;
+    markersDirty = true;
+    rebuildClusters(true);
+    uploadRoutes();
+    uploadMarkers();
   };
 
   const uploadMaps = async (): Promise<void> => {
@@ -366,12 +597,14 @@ export default function createGlobeRenderer(
     cam.intro = false;
     cam.moved = true;
     cam.auto = false;
+    flightPulseUntil = 0;
     options.onInteraction();
   };
 
   const changed = (): void => {
     cam.orbit.longitude = wrapLongitude(cam.orbit.longitude);
     describeCamera(cam, host);
+    rebuildClusters();
     redraw();
     loadDetail();
   };
@@ -387,21 +620,65 @@ export default function createGlobeRenderer(
     else redraw();
   };
 
-  const draw = (): void => {
+  const draw = (time: number, pulsing: boolean): void => {
     const context = gl;
     const graphics = gpu;
     if (!context || !graphics || context.isContextLost()) return;
+    if (routesDirty) uploadRoutes();
+    if (markersDirty) uploadMarkers();
     const nextPose = computeCameraMvp(cam);
-    context.clear(context.COLOR_BUFFER_BIT);
+    context.depthMask(true);
+    context.clear(context.COLOR_BUFFER_BIT | context.DEPTH_BUFFER_BIT);
+    context.disable(context.BLEND);
+    context.enable(context.CULL_FACE);
+    context.useProgram(graphics.earthProg);
+    context.bindVertexArray(graphics.earthVao);
     context.uniformMatrix4fv(graphics.mvp, false, cam.mvp);
     context.uniform3fv(graphics.eye, nextPose.eye);
+    context.uniform1i(graphics.borders, Number(bordersVisible));
     context.drawElements(
       context.TRIANGLES,
       graphics.count,
       context.UNSIGNED_SHORT,
       0,
     );
-    if (frames === 0) host.dataset.drawCalls = '1';
+    let draws = 1;
+
+    if (graphics.routeIndexCount > 0) {
+      context.depthMask(false);
+      context.enable(context.BLEND);
+      context.disable(context.CULL_FACE);
+      context.useProgram(graphics.routeProg);
+      context.bindVertexArray(graphics.routeVao);
+      context.uniformMatrix4fv(graphics.routeMvp, false, cam.mvp);
+      context.uniform2f(graphics.routeViewport, cam.w, cam.h);
+      context.uniform1f(graphics.routeTime, time * 0.001);
+      context.uniform1f(graphics.routePulse, pulsing ? 1 : 0);
+      context.drawElements(
+        context.TRIANGLES,
+        graphics.routeIndexCount,
+        graphics.routeUseUint32 ? context.UNSIGNED_INT : context.UNSIGNED_SHORT,
+        0,
+      );
+      draws += 1;
+    }
+
+    if (citiesVisible && graphics.markerCount > 0) {
+      context.depthMask(false);
+      context.enable(context.BLEND);
+      context.useProgram(graphics.markerProg);
+      context.bindVertexArray(graphics.markerVao);
+      context.uniformMatrix4fv(graphics.markerMvp, false, cam.mvp);
+      context.uniform3fv(graphics.markerEye, nextPose.eye);
+      context.uniform1f(graphics.markerDpr, canvas.width / Math.max(cam.w, 1));
+      context.drawArrays(context.POINTS, 0, graphics.markerCount);
+      draws += 1;
+    }
+
+    if (draws !== lastDraws) {
+      lastDraws = draws;
+      host.dataset.drawCalls = String(draws);
+    }
     frames += 1;
     host.dataset.frameCount = String(frames);
   };
@@ -412,20 +689,29 @@ export default function createGlobeRenderer(
     const animating = cam.anim !== null;
     const coast = isCoasting(cam, pointers.size);
     const rotating = ready && cam.auto && !cam.reduced && !animating && !coast;
+    const pulsing =
+      ready &&
+      !cam.reduced &&
+      flightsVisible &&
+      flights.length > 0 &&
+      (rotating || time < flightPulseUntil);
     if (
       !dirty &&
       !animating &&
       !coast &&
-      (!rotating || time - lastFrame < AUTO_FRAME_INTERVAL - 2)
+      ((!rotating && !pulsing) || time - lastFrame < AUTO_FRAME_INTERVAL - 2)
     ) {
-      if (rotating) scheduleFrame();
+      if (rotating || pulsing) scheduleFrame();
       return;
     }
     dirty = false;
-    if (stepCamera(cam, host, time, lastFrame, coast, rotating)) loadDetail();
+    if (stepCamera(cam, host, time, lastFrame, coast, rotating)) {
+      rebuildClusters();
+      loadDetail();
+    }
     lastFrame = time;
     try {
-      draw();
+      draw(time, pulsing);
       if (rotating) {
         const [x, , z] = cam.pose.eye;
         host.dataset.cameraLongitude = degrees(Math.atan2(-z, x)).toFixed(5);
@@ -457,7 +743,11 @@ export default function createGlobeRenderer(
     if (
       cam.anim ||
       isCoasting(cam, pointers.size) ||
-      (ready && cam.auto && !cam.reduced)
+      (ready && cam.auto && !cam.reduced) ||
+      (!cam.reduced &&
+        flightsVisible &&
+        flights.length > 0 &&
+        time < flightPulseUntil)
     )
       scheduleFrame();
   };
@@ -469,6 +759,10 @@ export default function createGlobeRenderer(
   data.drawCalls = '0';
   data.mapDetail = 'base';
   data.hoveredCountry = '';
+  data.hoveredMarker = '';
+  data.markerCount = '0';
+  data.clusterCount = '0';
+  data.routeCount = '0';
   canvas.setAttribute('aria-label', copy.canvasLabel);
   canvas.tabIndex = -1;
   host.append(canvas);
@@ -477,7 +771,7 @@ export default function createGlobeRenderer(
     gl = canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
-      depth: false,
+      depth: true,
       powerPreference: 'low-power',
     });
     if (!gl) throw new Error();
@@ -494,8 +788,14 @@ export default function createGlobeRenderer(
       resize,
       () => ready,
       countryAt,
+      markerAt,
       setHover,
+      setHoverMarker,
       options.onSelectCountry,
+      (id) => {
+        const marker = id ? (markers.find((m) => m.id === id) ?? null) : null;
+        options.onSelectMarker?.(marker);
+      },
       () => {
         lost = true;
         gpuCleanup.length = 0;
@@ -588,27 +888,82 @@ export default function createGlobeRenderer(
       cam.auto = value;
       lastFrame = 0;
       if (value) redraw();
-      else if (!dirty && !cam.anim && !isCoasting(cam, pointers.size))
+      else if (
+        !dirty &&
+        !cam.anim &&
+        !isCoasting(cam, pointers.size) &&
+        performance.now() >= flightPulseUntil
+      )
         stopRaf();
     },
     setBordersVisible(value: boolean): void {
       bordersVisible = value;
-      if (gpu && !lost) gl!.uniform1i(gpu.borders, Number(value));
       redraw();
     },
     setDemoVisible(value: boolean): void {
       demoVisible = value;
-      if (!value && customStyles === null) setHover(null);
+      if (!value) setHover(null);
       syncPalette();
       redraw();
     },
+    setFlightsVisible(value: boolean): void {
+      flightsVisible = value;
+      routesDirty = true;
+      if (value) triggerPulse();
+      else flightPulseUntil = 0;
+      redraw();
+    },
+    setGroundVisible(value: boolean): void {
+      groundVisible = value;
+      routesDirty = true;
+      redraw();
+    },
+    setCitiesVisible(value: boolean): void {
+      citiesVisible = value;
+      if (!value) setHoverMarker(null);
+      markersDirty = true;
+      redraw();
+    },
     setHoveredCountry(code: string | null): void {
-      if (code !== null && !demoVisible && customStyles === null) return;
+      if (code !== null && !demoVisible) return;
       setHover(code);
+    },
+    setCountries(entries: readonly CountryEntry[]): void {
+      countryEntries = entries;
+      demoStyles = entries.map((c) => ({ id: c.id, color: DEMO_COLOR }));
+      if (hoverCode) {
+        hoverId = entries.find((c) => c.code === hoverCode)?.id ?? 0;
+        if (!hoverId) hoverCode = null;
+      }
+      syncPalette();
+      redraw();
     },
     setCountryStyles(styles: readonly CountryStyle[]): void {
       customStyles = styles;
       syncPalette();
+      redraw();
+    },
+    setCities(next: readonly GlobeCity[]): void {
+      cities = next;
+      rebuildClusters(true);
+      markersDirty = true;
+      redraw();
+    },
+    setFlights(next: readonly GlobeFlight[]): void {
+      flights = next;
+      routesDirty = true;
+      redraw();
+    },
+    setGroundLegs(next: readonly GlobeGroundLeg[]): void {
+      groundLegs = next;
+      routesDirty = true;
+      redraw();
+    },
+    setSelection(next: GlobeSelection): void {
+      selection = next;
+      routesDirty = true;
+      markersDirty = true;
+      if (next && flightsVisible && flights.length > 0) triggerPulse();
       redraw();
     },
     setReducedMotion(value: boolean): void {
@@ -617,6 +972,7 @@ export default function createGlobeRenderer(
         cam.intro = false;
         cam.vx = 0;
         cam.vy = 0;
+        flightPulseUntil = 0;
         if (cam.anim) moveTo(cam.anim.to);
       }
       lastFrame = 0;

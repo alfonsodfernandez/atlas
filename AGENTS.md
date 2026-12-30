@@ -2,18 +2,16 @@
 
 ## Alcance y decisión vigente
 
-Lee `PLAN.md` antes de modificar el proyecto. El hito actual es el rediseño de
-la Fase 1 con el globo como escena principal. Mantén el motor WebGL 2 propio, la
-interfaz TypeScript/CSS y los controles nativos, con cartografía simplificada de
-Natural Earth y carga progresiva de detalle al hacer zoom.
+El hito vigente es la **Fase 3 — Visualización de datos**: el globo WebGL 2
+propio en TypeScript/CSS nativos muestra únicamente `public/data/atlas.json`
+sintético (`synthetic: true`: 9 países, 13 ciudades, 8 viajes, 12 vuelos y
+9 trayectos terrestres) con coropleta por días, marcadores con clustering, arcos
+de vuelo, trazos terrestres, panel de detalle y lista accesible. Mantén la
+etiqueta `Sintético` y el aviso junto a sus cifras y paneles; nunca lo
+presentes como el historial de Alfonso.
 
-El ejemplo visible utiliza exclusivamente España (`ESP`), México (`MEX`) y Japón
-(`JPN`) como datos ficticios. Mantén el aviso de ejemplo junto a sus cifras y
-paneles. No lo presentes como el historial de Alfonso ni completes por ello las
-fases de importación, saneado o estadísticas personales.
-
-Investiga los formatos actuales antes de implementar parsers de Timeline y
-mantén separados los ejemplos de UI y los futuros datos personales agregados.
+Mantén separados los datos sintéticos de desarrollo y los futuros datos
+personales agregados que el usuario genere en local.
 
 ## Arranque y comandos
 
@@ -67,18 +65,19 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 - Dibuja al cambiar la escena. La rotación puede programar frames mientras está
   activa; suspéndelos si el documento o el visor dejan de estar visibles.
 - Respeta movimiento reducido y los límites de resolución del renderizador.
-- Respeta los presupuestos de `scripts/check-bundle.mjs`: 40 KiB de JS bruto,
-  15 KiB de JS con gzip, 44 KiB de estimación inicial JS/CSS con gzip más los
-  mapas base y 64 KiB adicionales para los mapas de detalle. Registra los pesos
-  reales de la revisión. Separa la descarga inicial de las capas de detalle; un
-  recurso de zoom diferido no debe contarse como una descarga inicial.
+- Respeta los presupuestos de `scripts/check-bundle.mjs`: 64 KiB de JS bruto,
+  24 KiB de JS con gzip, 56 KiB de estimación inicial JS/CSS/`data/atlas.json`
+  con gzip más los mapas base y 64 KiB adicionales para los mapas de detalle.
+  Registra los pesos reales de la revisión. Separa la descarga inicial de las
+  capas de detalle; un recurso de zoom diferido no debe contarse como una
+  descarga inicial.
 - Conserva los informes anteriores como históricos. Un rediseño necesita sus
   propias medidas de tamaño, arranque y respuesta de los controles.
 - Los informes de arranque comparan muestras frías por versión con SwiftShader.
   No los presentes como FPS ni como tiempos garantizados en hardware físico.
-- Vitest comprueba matemáticas, geometría, decodificación y privacidad.
-  Playwright debe renderizar el WebGL real para verificar el globo. Un mock solo
-  es apropiado para probar un fallo de contexto concreto.
+- Vitest comprueba matemáticas, geometría, decodificación, capas, datos y
+  privacidad. Playwright debe renderizar el WebGL real para verificar el globo.
+  Un mock solo es apropiado para probar un fallo de contexto concreto.
 
 ## Privacidad obligatoria
 
@@ -90,8 +89,8 @@ incluirlos ni desactives el hook de privacidad.
 
 El pre-commit inspecciona los blobs del índice y CI revisa el árbol. Los fallos
 no deben imprimir contenido sensible. El scanner no sustituye el saneado de la
-futura Fase 2. Las muestras crudas se generarán en memoria o como fixtures de
-código inequívocamente sintéticas y acotadas. Cualquier excepción necesita una
+Fase 2. Las muestras crudas se generarán en memoria o como fixtures de código
+inequívocamente sintéticas y acotadas. Cualquier excepción necesita una
 justificación concreta y pruebas; nunca excluyas una carpeta completa para
 permitir datos crudos.
 
@@ -113,12 +112,13 @@ resultado real del workflow y la web antes de afirmar que se ha publicado. Los
 
 ## Trampas conocidas
 
-- La Fase 1 no importa Timeline. ESP/MEX/JPN son ejemplos ficticios de UI;
-  los contadores de la demostración no son estadísticas personales.
+- El dataset visible actual (`public/data/atlas.json`) es **sintético**
+  (`synthetic: true`); sus contadores no son el historial personal de Alfonso.
 - Las fronteras simplificadas son para visualización; no prometen precisión
-  topológica o legal. La geocodificación futura usará geometrías adecuadas.
-- Conserva el crédito y la licencia de Natural Earth. Las fuentes 1:110m y
-  1:50m tienen 177 y 242 entidades; no son países visitados ni el total mundial.
+  topológica o legal. La geocodificación usa `packages/geo` offline.
+- Conserva los créditos y licencias de Natural Earth y GeoNames (CC BY 4.0). Las
+  fuentes 1:110m y 1:50m tienen 177 y 242 entidades; no son países visitados ni
+  el total mundial.
 - `atlas-map.png` (1024 × 512, 1:110m) y `atlas-map-detail.png` (2048 × 1024,
   1:50m) son PNG indexados de 4 bits con el SDF impar de tierra (`0..5`).
   `atlas-ids.png` y `atlas-ids-detail.png` son PNG `R8` de escala de grises
@@ -132,14 +132,21 @@ resultado real del workflow y la web antes de afirmar que se ha publicado. Los
 - Mantén el mismo contrato de canales e IDs entre el nivel inicial y el de
   detalle. Evita formatos de textura que alteren los canales sin verificar el
   resultado.
-- El globo usa una sola pasada WebGL. Mantén la generación y simplificación
-  cartográfica fuera del trabajo de cada frame.
+- El globo usa **1 a 3 pasadas WebGL 2** por fotograma (tierra con `depthMask`,
+  cintas de vuelos/trayectos y marcadores con clustering). Mantén los atajos
+  `V` (vuelos), `G` (terrestre), `C` (ciudades), `F` (fronteras), `T`
+  (inclinación), `Espacio`, `Esc` e `Inicio`. No importes `zod` en `apps/web`:
+  usa la guarda ligera `parseAtlasData`.
+- Al compactar GLSL en `apps/web/vite.config.ts` (`glslIds`), verifica siempre
+  que no haya colisiones entre shaders ni se renombren uniforms (`uMvp`, `uEye`,
+  etc.) o `.rgb`.
 - No precargues `atlas-map-detail.png` ni `atlas-ids-detail.png` antes de la
-  primera vista por comodidad.
+  primera vista por comodidad (`data/atlas.json` sí se precarga).
 - Los PNG son recursos de visualización generados; las fuentes de Natural Earth
   quedan en `scripts/geo/` y no deben copiarse al directorio público.
 - Los eventos de pérdida/restauración de WebGL y el reintento deben liberar y
-  reconstruir recursos; también aborta descargas pendientes al destruir el visor.
+  reconstruir los tres programas y buffers sin volver a descargar mapas ni datos;
+  también aborta descargas pendientes al destruir el visor.
 - Los metadatos de cámara deben leer el estado real al ejecutar un comando,
   además de acompañar movimientos animados; un frame retrasado no debe dejar
   descripciones obsoletas.

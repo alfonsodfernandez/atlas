@@ -41,12 +41,24 @@ const [mapBytes, idsBytes, detailLandBytes, detailIdsBytes] = await Promise.all(
     return file.size;
   }),
 );
+const dataDirectory = new URL('data/', build);
+const dataFile = 'atlas.json';
+const dataRaw = await readFile(new URL(dataFile, dataDirectory));
+if (dataRaw.byteLength === 0) throw new Error(`Datos no válidos: ${dataFile}`);
+const dataGzipBytes = gzipSync(dataRaw).byteLength;
+
 const report = {
   javascript,
   styles,
   javascriptBytes: sum(javascript, 'bytes'),
   javascriptGzipBytes: sum(javascript, 'gzipBytes'),
   cssGzipBytes: sum(styles, 'gzipBytes'),
+  data: {
+    [dataFile]: {
+      bytes: dataRaw.byteLength,
+      gzipBytes: dataGzipBytes,
+    },
+  },
   maps: {
     [mapFile]: mapBytes,
     [idsFile]: idsBytes,
@@ -57,12 +69,13 @@ const report = {
   initialPayloadGzipEstimateBytes:
     sum(javascript, 'gzipBytes') +
     sum(styles, 'gzipBytes') +
+    dataGzipBytes +
     mapBytes +
     idsBytes,
   budgets: {
-    javascriptBytes: 40_960,
-    javascriptGzipBytes: 15_360,
-    initialPayloadGzipEstimateBytes: 45_056,
+    javascriptBytes: 65_536,
+    javascriptGzipBytes: 24_576,
+    initialPayloadGzipEstimateBytes: 57_344,
     detailMapBytes: 65_536,
   },
 };

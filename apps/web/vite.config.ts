@@ -16,6 +16,10 @@ const mapVersion = mapHash('atlas-map.png');
 const idsVersion = mapHash('atlas-ids.png');
 const detailVersion = mapHash('atlas-map-detail.png');
 const detailIdsVersion = mapHash('atlas-ids-detail.png');
+const dataVersion = createHash('sha256')
+  .update(readFileSync(resolve(publicDir, 'data', 'atlas.json')))
+  .digest('hex')
+  .slice(0, 8);
 
 const cspContent =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; connect-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
@@ -57,6 +61,56 @@ const glslIds: Record<string, string> = {
   gridLine: 'M',
   graticule: 'G',
   color: 'C',
+  aPos: 'a',
+  aTan: 'b',
+  aSide: 'c',
+  aProg: 'e',
+  aPhase: 'f',
+  aKind: 'g',
+  aEmph: 'h',
+  vSide: 'S',
+  vProg: 'P',
+  vPhase: 'H',
+  vKind: 'K',
+  vEmph: 'E',
+  clip: 'C',
+  clipNext: 'n',
+  ndcA: 'A',
+  ndcB: 'B',
+  scrDir: 'D',
+  scrLen: 'L',
+  perp: 'Q',
+  widthPx: 'W',
+  ofsNdc: 'O',
+  edge: 'e',
+  fadeEnds: 'F',
+  alpha: 'a',
+  dash: 'd',
+  baseA: 'b',
+  trail: 't',
+  beam: 'm',
+  glow: 'G',
+  aNorm: 'b',
+  aRad: 'c',
+  aFlag: 'e',
+  vis: 'v',
+  boxPx: 'x',
+  vFlag: 'F',
+  vBoxPx: 'B',
+  bits: 'i',
+  isCluster: 'C',
+  isBase: 'U',
+  isHot: 'H',
+  isDim: 'D',
+  outerR: 'O',
+  coreR: 'R',
+  halo: 'h',
+  accent: 'c',
+  paper: 'p',
+  ring: 'n',
+  innerGap: 'g',
+  center: 'k',
+  core: 'm',
 };
 const glslIdPattern = new RegExp(
   `(?<![.\\w])(${Object.keys(glslIds).join('|')})(?![\\w])`,
@@ -110,7 +164,8 @@ function atlasBuildPlugin(): Plugin {
     transformIndexHtml(html, ctx) {
       let result = html
         .replace('maps/atlas-map.png"', `maps/atlas-map.png?v=${mapVersion}"`)
-        .replace('maps/atlas-ids.png"', `maps/atlas-ids.png?v=${idsVersion}"`);
+        .replace('maps/atlas-ids.png"', `maps/atlas-ids.png?v=${idsVersion}"`)
+        .replace('data/atlas.json"', `data/atlas.json?v=${dataVersion}"`);
       if (ctx.bundle) {
         result = result.replace(
           '</head>',
@@ -149,6 +204,7 @@ export default defineConfig({
     __ATLAS_IDS_V__: JSON.stringify(idsVersion),
     __ATLAS_DETAIL_V__: JSON.stringify(detailVersion),
     __ATLAS_DETAIL_IDS_V__: JSON.stringify(detailIdsVersion),
+    __ATLAS_DATA_V__: JSON.stringify(dataVersion),
   },
   plugins: [atlasBuildPlugin()],
   build: {
