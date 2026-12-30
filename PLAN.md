@@ -1,14 +1,15 @@
 # ATLAS — hoja de ruta
 
-El hito activo de la Fase 1 es el **rediseño con el globo como protagonista**.
-La interfaz reúne los controles alrededor del planeta y muestra tres países de
-un ejemplo ficticio: España (`ESP`), México (`MEX`) y Japón (`JPN`). Las máscaras
-locales de Natural Earth cargan detalle adicional al acercarse. El motor y la
-interfaz se mantienen en WebGL, TypeScript y CSS propios.
+El hito activo es la **Fase 3 — Visualización de datos**: el globo WebGL 2
+nativo renderiza el dataset **sintético** saneado `public/data/atlas.json`
+(9 países, 13 ciudades, 8 viajes, 12 vuelos y 9 trayectos terrestres) con
+coropleta por días, marcadores con clustering, arcos de vuelo, trazos terrestres,
+panel de detalle de país/ciudad y lista accesible. Todos los datos visibles
+siguen etiquetados como `Sintético`.
 
 Se mantiene el avance por fases y un proyecto funcional en cada hito. No se
-solicitan ni utilizan datos reales para desarrollar. Las funciones futuras de
-Timeline, viajes y estadísticas siguen pendientes.
+solicitan ni utilizan datos reales para desarrollar. El siguiente hito es la
+Fase 4 (línea de tiempo, filtros, búsqueda y enlaces por estado).
 
 ## Fase 0 — Andamiaje
 
@@ -290,14 +291,20 @@ hasta la Fase 3.
 
 ## Fase 3 — Visualización de datos
 
-Rama prevista: `fase-3-visualizacion`.
+Rama: `fase-3-visualizacion`.
 
-- [ ] Colorear países según días visitados.
-- [ ] Puntos por ciudad con tamaño, clustering y niveles de detalle.
-- [ ] Arcos de vuelo animados y trazos terrestres activables.
-- [ ] Panel de país/ciudad con fechas, días, ciudades y viajes relacionados.
-- [ ] Vuelos de cámara al seleccionar un lugar y cabecera de estadísticas.
-- [ ] E2E de selección y panel de detalle.
+- [x] Colorear países según días visitados (rampa logarítmica en terracota sobre
+      la LUT GPU `256×1`, con leyenda e interruptor).
+- [x] Puntos por ciudad con tamaño, clustering y niveles de detalle
+      (`zoomLodBucket`, anillos concéntricos y ampliación al pulsar).
+- [x] Arcos de vuelo animados y trazos terrestres activables (`V`, `G`, `C`, `F`;
+      respetan `prefers-reduced-motion`).
+- [x] Panel de país/ciudad con fechas, días, ciudades, viajes relacionados y
+      conexiones (panel lateral en escritorio, hoja inferior en móvil).
+- [x] Vuelos de cámara al seleccionar un lugar y cabecera de estadísticas con
+      etiqueta `Sintético`.
+- [x] E2E de selección, capas, coropleta, panel de detalle y lista accesible de
+      9 países y 13 ciudades (también sin WebGL).
 
 **Criterio de cierre:** el dataset sintético se representa correctamente y sus
 lugares se pueden explorar en el globo y en una alternativa accesible de lista.
@@ -384,40 +391,77 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   contienen 177 y 242 entidades y tienen licencia de dominio público. Las
   máscaras son de visualización, no un geocodificador. La procedencia y los
   hashes se documentan en [docs/cartografia.md](docs/cartografia.md).
-- **Ejemplo visible:** ESP/MEX/JPN se resaltan como datos ficticios, con un aviso
-  de ejemplo junto a las cifras y el panel. No describen el historial de Alfonso.
-  La LUT GPU `256×1` indexa los IDs canónicos (`ESP=67`, `MEX=140`, `JPN=111`)
-  y solo colorea esos tres ejemplos en la versión actual.
-- **Presentación actual:** el globo ocupa la escena principal. Los paneles y
-  controles permiten consultar ayuda, privacidad y la demostración, centrar un
-  ejemplo y activar sus colores o las fronteras. La rotación respeta las
-  preferencias de movimiento y se detiene al interactuar.
-- **Presupuestos y medidas:** hasta 40 KiB de JS bruto, 15 KiB de JS con gzip y
-  44 KiB de estimación inicial JS/CSS con gzip más los mapas base; el detalle
-  tiene un límite separado de 64 KiB. Los pares pesan 22.119 y 61.142 bytes.
-  La Oleada 3 registra 38.704 bytes de JS bruto (15.355 gzip) y estima 40.853
-  bytes de carga inicial. [Comparación](docs/performance/README.md).
-- **Fases:** el globo de Fase 1 sigue mostrando el ejemplo ficticio
-  `ESP`/`MEX`/`JPN`. La Fase 2 completa el pipeline offline (`@atlas/geo`,
-  `@atlas/timeline-parser`, CLI `npm run ingest` y `public/data/atlas.json`
-  sintético). La visualización de esos datos llegará en la Fase 3.
+- **Dataset visible:** el visor renderiza `public/data/atlas.json`
+  (`synthetic: true`, 20.529 B, 9 países, 13 ciudades, 8 viajes, 12 vuelos y
+  9 trayectos terrestres) con la etiqueta `Sintético` y el aviso de que no es el
+  historial de Alfonso. La LUT GPU `256×1` colorea esos países con una rampa
+  logarítmica cálida en terracota. Se conserva la atribución de Natural Earth y
+  se añade la de GeoNames (CC BY 4.0).
+- **Presentación actual:** el globo ocupa la escena principal con 1 a 3 pasadas
+  WebGL 2 por fotograma (tierra con `depthMask`, cintas de vuelos/trayectos y
+  marcadores con clustering). La cabecera resume los totales, el panel lateral
+  (hoja inferior en móvil) muestra país/ciudad y la **Vista accesible** permite
+  recorrer los 9 países y 13 ciudades incluso sin WebGL. La rotación respeta
+  las preferencias de movimiento y se detiene al interactuar.
+- **Presupuestos y medidas:** hasta 64 KiB de JS bruto, 24 KiB de JS con gzip y
+  56 KiB de estimación inicial JS/CSS/`data/atlas.json` con gzip más los mapas
+  base; el detalle tiene un límite separado de 64 KiB. La Fase 3 registra
+  65.045 B de JS bruto (23.931 B gzip), 20.529 B / 3.022 B gzip de
+  `atlas.json`, y estima 53.818 B de carga inicial.
+  [Comparación](docs/performance/README.md).
+- **Fases:** las Fases 0, 1 (Oleadas 1–3), 2 y 3 están completadas (con datos
+  sintéticos). El siguiente hito es la Fase 4 (línea de tiempo, filtros,
+  búsqueda y URLs con estado).
 - **Privacidad:** se mantienen el `.gitignore`, el hook del índice y el control
   de CI sin ninguna excepción nueva. Los parsers y el saneado de Fase 2
   descartan `wifiScan`, aplican zonas de exclusión y bloquean fugas antes de
   escribir `atlas.json`.
 - **Investigación:** formatos actuales de Timeline verificados el 2026-12-26 en
   [docs/formatos-timeline.md](docs/formatos-timeline.md).
-- **Datos de desarrollo:** la UI visible sigue usando los tres países ficticios
-  de ejemplo. `public/data/atlas.json` (20.529 B) contiene un historial
-  sintético inventado generado desde TypeScript; no es el historial de Alfonso.
-- **Hosting:** GitHub Pages publicó la revisión de la Oleada 3 (`0afe711`) y se
-  verificó su renderizado en vivo. Cada publicación usa la revisión actual de
-  main con CI correcta.
+- **Datos de desarrollo:** `public/data/atlas.json` (20.529 B) contiene un
+  historial sintético inventado generado desde TypeScript; no es el historial de
+  Alfonso.
+- **Hosting:** GitHub Pages publicó la revisión de la Fase 2 (`bb267f5`) y se
+  verificó su carga en vivo (`atlas.json` y mapas base). Cada publicación usa la
+  revisión actual de `main` con CI correcta.
 - **Git:** ramas por fase, commits convencionales y merge con comprobaciones
   verdes. Nunca `push --force` a `main`.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
-  es necesario para desarrollar el motor.
+  es necesario para desarrollar el visor.
+
+## Validación de la Fase 3
+
+- `apps/web/src/data/atlas.ts` carga y valida `public/data/atlas.json` con una
+  guarda ligera en tiempo de ejecución (sin incluir Zod en el bundle web),
+  calcula la coropleta logarítmica en terracota y enlaza los aeropuertos
+  periféricos con la ciudad visitada más cercana (< 55 km).
+- `apps/web/src/globe/` incorpora capas WebGL 2 de cintas de vuelos/trayectos
+  (extrusión en espacio de pantalla, pulsos acotados en `reducedMotion` y
+  trazos discontinuos terrestres) y marcadores con clustering (`zoomLodBucket`,
+  anillos concéntricos y picking prioritario sobre el picking de país).
+- Compactación de identificadores GLSL de rutas y marcadores en
+  `apps/web/vite.config.ts` (`glslIds`), manteniendo los cuatro presupuestos de
+  Fase 3 verdes ([informe de compilación](docs/performance/fase-3-bundle.json)):
+  - JS bruto: **65.045 / 65.536 B** (491 B de margen).
+  - JS gzip: **23.931 / 24.576 B** (645 B de margen).
+  - Carga inicial estimada (JS + CSS + `atlas.json` gzip + mapas base):
+    **53.818 / 57.344 B** (3.526 B de margen).
+  - Mapas de detalle diferidos (1:50m): **61.142 / 65.536 B** (sin precarga).
+- Arranque frío en Chromium + SwiftShader (1280 × 850, densidad 1, movimiento
+  reducido, servidor local): **492 ms** hasta globo preparado, 2 tareas largas
+  (330 ms), 5 subrecursos y **128.929 B** decodificados
+  ([muestra](docs/performance/fase-3-runtime.json)). No mide FPS en hardware
+  físico.
+- 6 capturas WebGL reales revisadas (escritorio general, capas desactivadas,
+  Japón, Tokyo con `MAD → HND`, móvil general y hoja inferior en España); vistas
+  generales actualizadas en `docs/images/globo-atlas.png` y
+  `docs/images/globo-atlas-movil.png`.
+- Pruebas locales: **113/113 pruebas Vitest** (11 archivos) y **24/24 pruebas
+  E2E Playwright** (12 escritorio + 12 móvil), incluyendo coropleta, capas
+  `V`/`G`/`C`/`F`, panel de detalle, vuelo a Tokyo, picking en Canarias, lista
+  accesible de 9 países y 13 ciudades (también sin WebGL), objetivos móviles
+  `>= 44 px` y `320 px` sin desbordamiento.
 
 ## Validación de la Fase 2
 
