@@ -34,6 +34,7 @@ export interface AtlasIndex {
   tripsByCityId: Map<string, TripSummary[]>;
   flightsByAdm0: Map<string, FlightLeg[]>;
   flightsByCityId: Map<string, FlightLeg[]>;
+  resolvedFlights: FlightLeg[];
   groundByAdm0: Map<string, GroundLeg[]>;
   groundByCityId: Map<string, GroundLeg[]>;
   focusByAdm0: Map<string, CountryFocus>;
@@ -283,6 +284,7 @@ export function buildAtlasIndex(data: AtlasData): AtlasIndex {
     for (const adm0 of trip.countries) pushUnique(tripsByAdm0, adm0, trip);
     for (const stop of trip.stops) pushUnique(tripsByCityId, stop.cityId, trip);
   }
+  const resolvedFlights: FlightLeg[] = [];
   for (const flight of data.flights) {
     pushUnique(flightsByAdm0, flight.fromAdm0, flight);
     pushUnique(flightsByAdm0, flight.toAdm0, flight);
@@ -304,6 +306,11 @@ export function buildAtlasIndex(data: AtlasData): AtlasIndex {
     );
     pushUnique(flightsByCityId, fromId, flight);
     pushUnique(flightsByCityId, toId, flight);
+    resolvedFlights.push({
+      ...flight,
+      fromCityId: fromId ?? flight.fromCityId,
+      toCityId: toId ?? flight.toCityId,
+    });
   }
   for (const leg of data.groundLegs) {
     pushUnique(groundByAdm0, leg.fromAdm0, leg);
@@ -323,6 +330,7 @@ export function buildAtlasIndex(data: AtlasData): AtlasIndex {
     tripsByCityId,
     flightsByAdm0,
     flightsByCityId,
+    resolvedFlights,
     groundByAdm0,
     groundByCityId,
     focusByAdm0,
@@ -330,3 +338,5 @@ export function buildAtlasIndex(data: AtlasData): AtlasIndex {
     countryStyles: buildCountryStyles(data.countries),
   };
 }
+
+export const computeCitiesFocus = computeCountryFocus;

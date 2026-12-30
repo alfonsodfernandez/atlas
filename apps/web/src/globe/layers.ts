@@ -176,12 +176,18 @@ export interface RouteMeshData {
 
 function routeEmphasis(
   selection: GlobeSelection,
+  routeId: string,
+  isFlight: boolean,
   fromAdm0: string | null,
   toAdm0: string | null,
   fromCityId: string | null,
   toCityId: string | null,
 ): number {
   if (!selection) return 1.0;
+  if (selection.kind === 'trip') {
+    const ids = isFlight ? selection.flightIds : selection.groundIds;
+    return ids.includes(routeId) ? 1.35 : 0.22;
+  }
   if (selection.kind === 'country') {
     return fromAdm0 === selection.code || toAdm0 === selection.code
       ? 1.35
@@ -201,11 +207,15 @@ function pushRouteRibbon(
   kind: 0 | 1,
   phase: number,
   emph: number,
+  peakOffset = 0,
 ): void {
   const dist = angularDistance(fromLon, fromLat, toLon, toLat);
   if (dist < 1e-4) return;
   const chord = 2 * Math.sin(dist * 0.5);
-  const peak = kind === 1 ? clamp(chord * 0.14, 0.028, 0.21) : 0.003;
+  const peak =
+    kind === 1
+      ? Math.max(0.018, clamp(chord * 0.11, 0.024, 0.15) + peakOffset)
+      : 0.003;
   const baseLift = kind === 1 ? 1.004 : 1.003;
 
   const pts: Vec3[] = [];
@@ -259,6 +269,13 @@ function pushRouteRibbon(
   }
 }
 
+function flightPairKey(fl: GlobeFlight): string {
+  const a =
+    fl.fromCityId ?? `${fl.fromLat.toFixed(1)},${fl.fromLng.toFixed(1)}`;
+  const b = fl.toCityId ?? `${fl.toLat.toFixed(1)},${fl.toLng.toFixed(1)}`;
+  return a <= b ? `${a}|${b}` : `${b}|${a}`;
+}
+
 export function buildRouteMesh(
   flights: readonly GlobeFlight[],
   groundLegs: readonly GlobeGroundLeg[],
@@ -275,6 +292,8 @@ export function buildRouteMesh(
       const leg = groundLegs[i]!;
       const emph = routeEmphasis(
         selection,
+        leg.id,
+        false,
         leg.fromAdm0,
         leg.toAdm0,
         leg.fromCityId,
@@ -296,10 +315,23 @@ export function buildRouteMesh(
     }
   }
   if (flightsVisible) {
+    const pairTotals = new Map<string, number>();
+    const pairSeen = new Map<string, number>();
+    for (const fl of flights) {
+      const key = flightPairKey(fl);
+      pairTotals.set(key, (pairTotals.get(key) ?? 0) + 1);
+    }
     for (let i = 0; i < flights.length; i += 1) {
       const fl = flights[i]!;
+      const key = flightPairKey(fl);
+      const total = pairTotals.get(key) ?? 1;
+      const idx = pairSeen.get(key) ?? 0;
+      pairSeen.set(key, idx + 1);
+      const peakOffset = total > 1 ? (idx === 0 ? -0.006 : 0.014 * idx) : 0;
       const emph = routeEmphasis(
         selection,
+        fl.id,
+        true,
         fl.fromAdm0,
         fl.toAdm0,
         fl.fromCityId,
@@ -316,6 +348,7 @@ export function buildRouteMesh(
         1,
         (i * 0.23) % 1,
         emph,
+        peakOffset,
       );
       routeCount += 1;
     }
@@ -363,9 +396,15 @@ export function packMarkerVertices(
     const selected =
       selection !== null &&
       ((selection.kind === 'city' && m.cityIds.includes(selection.id)) ||
-        (selection.kind === 'country' && m.adm0 === selection.code));
+        (selection.kind === 'country' && m.adm0 === selection.code) ||
+        (selection.kind === 'trip' &&
+          m.cityIds.some((id) => selection.cityIds.includes(id))));
     const focused =
       (selection?.kind === 'city' && m.cityIds.includes(selection.id)) ||
+      (selection?.kind === 'trip' &&
+        Boolean(
+          selection.activeCityId && m.cityIds.includes(selection.activeCityId),
+        )) ||
       m.id === hoveredMarkerId;
     const dimmed = selection !== null && !selected;
     let flags = 0;

@@ -179,4 +179,72 @@ describe('globe/layers.ts', () => {
     );
     expect(miss).toBeNull();
   });
+
+  it('resalta rutas y parada activa al seleccionar un viaje y separa vuelos ida/vuelta', () => {
+    const pairFlights: GlobeFlight[] = [
+      ...flights,
+      {
+        id: 'fl-2',
+        fromLat: 35.55,
+        fromLng: 139.79,
+        toLat: 40.49,
+        toLng: -3.57,
+        fromAdm0: 'JPN',
+        toAdm0: 'ESP',
+        fromCityId: 'jp-tokyo',
+        toCityId: 'es-barajas',
+      },
+    ];
+    const tripMesh = buildRouteMesh(pairFlights, ground, true, true, {
+      kind: 'trip',
+      id: 'trip-jp',
+      cityIds: ['jp-tokyo', 'jp-kyoto'],
+      countries: ['JPN'],
+      flightIds: ['fl-1'],
+      groundIds: ['gr-1'],
+      activeCityId: 'jp-kyoto',
+    });
+    expect(tripMesh.routeCount).toBe(3);
+    // ground gr-1 emphasized (1.35)
+    expect(tripMesh.vertices[10]).toBeCloseTo(1.35, 2);
+    // fl-1 (starts after 17*2 verts) emphasized (1.35), fl-2 (after +33*2 verts) dimmed (0.22)
+    const fl1Offset = 17 * 2 * ROUTE_STRIDE;
+    const fl2Offset = fl1Offset + 33 * 2 * ROUTE_STRIDE;
+    expect(tripMesh.vertices[fl1Offset + 10]).toBeCloseTo(1.35, 2);
+    expect(tripMesh.vertices[fl2Offset + 10]).toBeCloseTo(0.22, 2);
+
+    // Midpoints (segment 16 of 32) have distinct radii due to round-trip altitude separation
+    const mid1 = fl1Offset + 16 * 2 * ROUTE_STRIDE;
+    const mid2 = fl2Offset + 16 * 2 * ROUTE_STRIDE;
+    const r1 = Math.hypot(
+      tripMesh.vertices[mid1]!,
+      tripMesh.vertices[mid1 + 1]!,
+      tripMesh.vertices[mid1 + 2]!,
+    );
+    const r2 = Math.hypot(
+      tripMesh.vertices[mid2]!,
+      tripMesh.vertices[mid2 + 1]!,
+      tripMesh.vertices[mid2 + 2]!,
+    );
+    expect(r2).toBeGreaterThan(r1 + 0.01);
+
+    const markers = clusterCities(cities, 0.8);
+    const verts = packMarkerVertices(
+      markers,
+      {
+        kind: 'trip',
+        id: 'trip-jp',
+        cityIds: ['jp-tokyo', 'jp-kyoto'],
+        countries: ['JPN'],
+        flightIds: ['fl-1'],
+        groundIds: ['gr-1'],
+        activeCityId: 'jp-kyoto',
+      },
+      null,
+    );
+    const kyotoIdx = markers.findIndex((m) => m.id === 'jp-kyoto');
+    const osakaIdx = markers.findIndex((m) => m.id === 'jp-osaka');
+    expect((verts[kyotoIdx * 8 + 7]! & 4) !== 0).toBe(true); // active hot
+    expect((verts[osakaIdx * 8 + 7]! & 8) !== 0).toBe(true); // dimmed
+  });
 });

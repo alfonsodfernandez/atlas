@@ -60,7 +60,18 @@ export interface GlobeMarker {
 }
 
 export type GlobeSelection =
-  { kind: 'country'; code: string } | { kind: 'city'; id: string } | null;
+  | { kind: 'country'; code: string }
+  | { kind: 'city'; id: string }
+  | {
+      kind: 'trip';
+      id: string;
+      cityIds: readonly string[];
+      countries: readonly string[];
+      flightIds: readonly string[];
+      groundIds: readonly string[];
+      activeCityId?: string | null;
+    }
+  | null;
 
 export interface GlobeHandle {
   home: () => void;
