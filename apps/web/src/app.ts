@@ -371,7 +371,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     );
     setText(
       statsSecondary,
-      `· ${fmtNum(s.tripsCount)} ${copy.dataset.tripsUnit}`,
+      `${fmtNum(s.tripsCount)} ${copy.dataset.tripsUnit}`,
     );
     syntheticBadge.hidden = !data.synthetic;
     const noticeText =

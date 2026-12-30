@@ -263,6 +263,10 @@ svg.i {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.stats-secondary::before {
+  content: '·';
+  margin-right: 8px;
+}
 .synthetic-badge {
   display: inline-flex;
   align-items: center;

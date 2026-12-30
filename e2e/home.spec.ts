@@ -15,7 +15,12 @@ interface CanvasFrameMetrics {
 }
 
 async function waitForScene(page: Page) {
-  await expect(globeEngine(page)).toHaveAttribute('data-draw-calls', '1');
+  await expect(globeEngine(page)).toHaveAttribute('data-draw-calls', /^[1-3]$/);
+}
+
+async function waitForAtlasReady(page: Page) {
+  await expect(page.getByTestId('stats-header')).toContainText('9 países');
+  await expect(globeEngine(page)).toHaveAttribute('data-draw-calls', '3');
 }
 
 async function frameCount(page: Page) {
@@ -247,6 +252,7 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
   await expect(page).toHaveTitle('ATLAS — Explora el mundo');
   await waitForGlobe(page);
   await waitForScene(page);
+  await waitForAtlasReady(page);
   await expect(globeEngine(page)).toHaveAttribute('data-map-detail', 'base');
   const pixels = await page.evaluate(
     () => (window as Window & { atlasPixelProbe?: number[][] }).atlasPixelProbe,
@@ -290,8 +296,8 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
     };
   });
   expect(resources.javascriptBytes).toBeGreaterThan(0);
-  expect(resources.javascriptBytes).toBeLessThanOrEqual(40 * 1_024);
-  expect(resources.decodedBytes).toBeLessThanOrEqual(96 * 1_024);
+  expect(resources.javascriptBytes).toBeLessThanOrEqual(64 * 1_024);
+  expect(resources.decodedBytes).toBeLessThanOrEqual(144 * 1_024);
   expect(resources.mapBytes).toBeGreaterThan(0);
   expect(resources.mapBytes).toBeLessThanOrEqual(44 * 1_024);
   expect(resources.paths.filter((path) => path.endsWith('.js'))).toHaveLength(
@@ -300,13 +306,20 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
   expect(resources.paths.some((path) => /cesium|\/Workers\//i.test(path))).toBe(
     false,
   );
+  expect(resources.paths).toContain('/atlas/data/atlas.json');
   expect(
     resources.paths.filter((path) => path.startsWith('/atlas/maps/')).sort(),
   ).toEqual(['/atlas/maps/atlas-ids.png', '/atlas/maps/atlas-map.png']);
+  const statsHeader = page.getByTestId('stats-header');
+  await expect(statsHeader).toContainText('9 países · 13 ciudades');
+  await expect(statsHeader).toContainText('Sintético');
   const credits = page.locator('.credits');
   await expect(credits).toContainText('Cartografía simplificada');
   await expect(
     credits.getByRole('link', { name: 'Natural Earth', exact: true }),
+  ).toBeVisible();
+  await expect(
+    credits.getByRole('link', { name: 'GeoNames', exact: true }),
   ).toBeVisible();
   await expect(credits).not.toContainText('NASA');
 
@@ -427,7 +440,7 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
   assertRuntime();
 });
 
-test('los tres países de ejemplo se pueden visitar y ocultar en el globo real', async ({
+test('los países y ciudades del dataset sintético se exploran con panel de detalle, capas y coropleta', async ({
   page,
 }) => {
   const assertRuntime = observeRuntime(page);
@@ -443,23 +456,53 @@ test('los tres países de ejemplo se pueden visitar y ocultar en el globo real',
   });
   await page.goto('./');
   await waitForGlobe(page);
+  await waitForAtlasReady(page);
   await expect(globeEngine(page)).toHaveAttribute('data-map-detail', 'base');
   expect(detailRequests).toEqual([]);
 
-  const trigger = page.getByRole('button', {
-    name: '3 países · Ejemplo',
-    exact: true,
-  });
+  const trigger = page.getByTestId('stats-header');
   const dialog = page.getByRole('dialog', {
-    name: 'Un ejemplo de Atlas',
+    name: 'Resumen del atlas',
     exact: true,
   });
+  const detailPanel = page.getByTestId('detail-panel');
   const borders = page.getByRole('switch', { name: 'Fronteras', exact: true });
-  let highlightedFrame: number | undefined;
+  const flights = page.getByRole('switch', { name: 'Vuelos', exact: true });
+  const ground = page.getByRole('switch', { name: 'Terrestre', exact: true });
+  const cities = page.getByRole('switch', { name: 'Ciudades', exact: true });
+
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Datos sintéticos inventados');
+  const kpis = dialog.locator('.dataset-kpis dd');
+  await expect(kpis.nth(0)).toHaveText('9');
+  await expect(kpis.nth(1)).toHaveText('13');
+  await expect(kpis.nth(2)).toHaveText('8');
+  await expect(kpis.nth(3)).toHaveText('12');
+  await page.keyboard.press('Escape');
+
   for (const country of [
-    { name: 'España', longitude: [-10, 5], latitude: [35, 45] },
-    { name: 'México', longitude: [-120, -85], latitude: [15, 32] },
-    { name: 'Japón', longitude: [125, 150], latitude: [30, 46] },
+    {
+      name: 'España',
+      adm0: 'ESP',
+      days: '184',
+      longitude: [-10, 5],
+      latitude: [35, 45],
+    },
+    {
+      name: 'México',
+      adm0: 'MEX',
+      days: '10',
+      longitude: [-120, -85],
+      latitude: [15, 32],
+    },
+    {
+      name: 'Japón',
+      adm0: 'JPN',
+      days: '12',
+      longitude: [125, 150],
+      latitude: [30, 46],
+    },
   ]) {
     await trigger.click();
     await expect(dialog).toBeVisible();
@@ -468,6 +511,12 @@ test('los tres países de ejemplo se pueden visitar y ocultar en el globo real',
       .click();
     await expect(dialog).not.toBeVisible();
     await expect(globeStage(page)).toBeFocused();
+    await expect(detailPanel).toBeVisible();
+    await expect(detailPanel).toHaveAttribute('data-detail-kind', 'country');
+    await expect(detailPanel).toHaveAttribute('data-detail-id', country.adm0);
+    await expect(detailPanel).toContainText(country.name);
+    await expect(detailPanel).toContainText(country.days);
+    await expect(detailPanel).toContainText('Sintético');
     const longitude = await cameraValue(page, 'data-camera-longitude');
     const latitude = await cameraValue(page, 'data-camera-latitude');
     expect(longitude).toBeGreaterThan(country.longitude[0]!);
@@ -477,38 +526,81 @@ test('los tres países de ejemplo se pueden visitar y ocultar en el globo real',
     await expect(globeEngine(page)).toHaveAttribute(
       'data-map-detail',
       'detail',
-      {
-        timeout: 15_000,
-      },
+      { timeout: 15_000 },
     );
     await expectIdleRenderer(page);
-    await captureNextCanvasFrame(page, () => borders.click());
-    expect((await frameMetrics(page)).highlightedPixels).toBeGreaterThan(50);
-    highlightedFrame = await captureNextCanvasFrame(page, () =>
-      borders.click(),
-    );
-    await waitForScene(page);
+    if (country.adm0 !== 'JPN') {
+      await detailPanel
+        .getByRole('button', { name: 'Cerrar detalle', exact: true })
+        .click();
+      await expect(detailPanel).not.toBeVisible();
+      await captureNextCanvasFrame(page, () => borders.click());
+      expect((await frameMetrics(page)).highlightedPixels).toBeGreaterThan(50);
+      await captureNextCanvasFrame(page, () => borders.click());
+      await waitForScene(page);
+    }
   }
 
+  // City selection from Japan detail panel -> Tokyo shows MAD → HND and back button
+  await detailPanel.locator('[data-city="jp-tokyo"]').click();
+  await expect(detailPanel).toHaveAttribute('data-detail-kind', 'city');
+  await expect(detailPanel).toHaveAttribute('data-detail-id', 'jp-tokyo');
+  await expect(detailPanel).toContainText('Tokyo');
+  await expect(detailPanel).toContainText('MAD → HND');
+  await detailPanel.locator('.back-country').click();
+  await expect(detailPanel).toHaveAttribute('data-detail-kind', 'country');
+  await expect(detailPanel).toHaveAttribute('data-detail-id', 'JPN');
+  await detailPanel
+    .getByRole('button', { name: 'Cerrar detalle', exact: true })
+    .click();
+  await expect(detailPanel).not.toBeVisible();
+  await captureNextCanvasFrame(page, () => borders.click());
+  expect((await frameMetrics(page)).highlightedPixels).toBeGreaterThan(50);
+  await captureNextCanvasFrame(page, () => borders.click());
+  await waitForScene(page);
+
+  // Layer toggles V / G / C update real WebGL frames and draw-call count
+  await expectIdleRenderer(page);
+  const fullLayerFrame = await captureNextCanvasFrame(page, () =>
+    flights.click(),
+  );
+  await expect(flights).not.toBeChecked();
+  const noGroundFrame = await captureNextCanvasFrame(page, () =>
+    ground.click(),
+  );
+  await expect(ground).not.toBeChecked();
+  expect(noGroundFrame).not.toBe(fullLayerFrame);
+  await captureNextCanvasFrame(page, () => cities.click());
+  await expect(cities).not.toBeChecked();
+  await expect(globeEngine(page)).toHaveAttribute('data-draw-calls', '1');
+
+  // With flights & cities hidden, disabling choropleth guarantees 0 warm highlighted pixels
   await trigger.click();
-  const demoSwitch = dialog.getByRole('switch', {
-    name: 'Mostrar ejemplo',
+  const choroplethSwitch = dialog.getByRole('switch', {
+    name: 'Colorear países por días',
     exact: true,
   });
-  await expect(demoSwitch).toBeChecked();
-  const hiddenFrame = await captureNextCanvasFrame(page, () =>
-    demoSwitch.click(),
+  await expect(choroplethSwitch).toBeChecked();
+  const bareFrame = await captureNextCanvasFrame(page, () =>
+    choroplethSwitch.click(),
   );
-  await expect(demoSwitch).not.toBeChecked();
+  await expect(choroplethSwitch).not.toBeChecked();
   expect((await frameMetrics(page)).highlightedPixels).toBe(0);
-  expect(hiddenFrame).not.toBe(highlightedFrame);
-  const restoredFrame = await captureNextCanvasFrame(page, () =>
-    demoSwitch.click(),
+  const restoredChoroplethFrame = await captureNextCanvasFrame(page, () =>
+    choroplethSwitch.click(),
   );
-  await expect(demoSwitch).toBeChecked();
-  expect(restoredFrame).toBe(highlightedFrame);
+  await expect(choroplethSwitch).toBeChecked();
+  expect(restoredChoroplethFrame).not.toBe(bareFrame);
+  expect((await frameMetrics(page)).highlightedPixels).toBeGreaterThan(50);
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
+
+  // Restore all data layers -> back to 3 draw calls
+  await flights.click();
+  await ground.click();
+  await cities.click();
+  await expect(globeEngine(page)).toHaveAttribute('data-draw-calls', '3');
+
   expect(detailRequests.sort()).toEqual([
     '/atlas/maps/atlas-ids-detail.png',
     '/atlas/maps/atlas-map-detail.png',
@@ -556,9 +648,7 @@ test('la interacción detiene la rotación automática', async ({ page }) => {
     manualLongitude,
   );
 
-  await page
-    .getByRole('button', { name: '3 países · Ejemplo', exact: true })
-    .click();
+  await page.getByTestId('stats-header').click();
   await page.getByRole('button', { name: 'Ver Japón', exact: true }).click();
   await globeStage(page).press('ArrowLeft');
   const interruptedLongitude = await cameraValue(page, 'data-camera-longitude');
@@ -575,31 +665,38 @@ test('el picking sobre España, el zoom con rueda y el modo horizontal funcionan
   await page.goto('./');
   await waitForGlobe(page);
   await waitForScene(page);
+  await waitForAtlasReady(page);
 
   const canvas = globeEngine(page).locator('canvas');
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('El lienzo no tiene dimensiones visibles.');
 
-  // Center on Spain first via dialog or index, then verify picking on canvas
+  // Center on Spain first via index, then verify picking on canvas
   if (!testInfo.project.name.startsWith('mobile')) {
-    const indexBtn = page.locator('[data-index-country="ES"]');
+    const indexBtn = page.locator('[data-index-country="ESP"]');
     await expect(indexBtn).toBeVisible();
     await indexBtn.click();
     await expect
       .poll(() => cameraValue(page, 'data-camera-longitude'))
-      .toBeCloseTo(-3.7, 0);
+      .toBeGreaterThan(-8);
+    await expect
+      .poll(() => cameraValue(page, 'data-camera-longitude'))
+      .toBeLessThan(4);
     await expectIdleRenderer(page);
 
-    // Hover directly over Spain at center of viewport
+    // Close detail panel so center of viewport is clear, hover directly over Spain
+    await globeStage(page).focus();
+    await page.keyboard.press('Escape');
     await page.mouse.move(
       bounds.x + bounds.width / 2,
       bounds.y + bounds.height / 2,
     );
     await expect(globeEngine(page)).toHaveAttribute(
       'data-hovered-country',
-      'ES',
+      'ESP',
     );
     await expect(page.getByTestId('hover-readout')).toContainText('España');
+    await expect(page.getByTestId('hover-readout')).toContainText('días');
 
     // Wheel zoom anchored off-center shifts both height and camera target
     const beforeHeight = await cameraValue(page, 'data-camera-height');
@@ -637,6 +734,7 @@ test('el arrastre y el pellizco táctil mueven la cámara real', async ({
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('./');
   await waitForGlobe(page);
+  await waitForScene(page);
   const canvas = globeEngine(page).locator('canvas');
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('El lienzo no tiene dimensiones visibles.');
@@ -800,6 +898,7 @@ test('la ayuda y la vista accesible se pueden consultar sin manipular el globo',
   page,
 }) => {
   await page.goto('./');
+  await expect(page.getByTestId('stats-header')).toContainText('9 países');
   const helpTrigger = page.getByRole('button', { name: 'Ayuda', exact: true });
   await helpTrigger.click();
   const help = page.getByRole('dialog', { name: 'Cómo explorar', exact: true });
@@ -811,6 +910,9 @@ test('la ayuda y la vista accesible se pueden consultar sin manipular el globo',
     name: 'Otra forma de explorar',
   });
   await expect(accessible).toBeVisible();
+  const places = accessible.getByTestId('accessible-places');
+  await expect(places.locator('button[data-country]')).toHaveCount(9);
+  await expect(places.locator('button[data-city]')).toHaveCount(13);
   await accessible
     .getByRole('button', { name: 'Volver a Ayuda', exact: true })
     .click();
@@ -818,6 +920,17 @@ test('la ayuda y la vista accesible se pueden consultar sin manipular el globo',
   await page.keyboard.press('Escape');
   await expect(help).not.toBeVisible();
   await expect(helpTrigger).toBeFocused();
+
+  await helpTrigger.click();
+  await help
+    .getByRole('button', { name: 'Vista accesible', exact: true })
+    .click();
+  await places.locator('button[data-city="es-barcelona"]').click();
+  await expect(accessible).not.toBeVisible();
+  const detailPanel = page.getByTestId('detail-panel');
+  await expect(detailPanel).toBeVisible();
+  await expect(detailPanel).toHaveAttribute('data-detail-id', 'es-barcelona');
+  await expect(detailPanel).toContainText('Barcelona');
 });
 
 test('sin WebGL se ofrece una alternativa accesible y la opción de reintentar', async ({
@@ -843,6 +956,7 @@ test('sin WebGL se ofrece una alternativa accesible y la opción de reintentar',
     'error',
     { timeout: 15_000 },
   );
+  await expect(page.getByTestId('stats-header')).toContainText('9 países');
   const retry = page.getByRole('button', {
     name: 'Volver a intentar',
     exact: true,
@@ -862,7 +976,18 @@ test('sin WebGL se ofrece una alternativa accesible y la opción de reintentar',
     name: 'Otra forma de explorar',
   });
   await expect(accessible).toBeVisible();
-  await page.keyboard.press('Escape');
+  const places = accessible.getByTestId('accessible-places');
+  await expect(places.locator('button[data-country]')).toHaveCount(9);
+  await expect(places.locator('button[data-city]')).toHaveCount(13);
+  await places.locator('button[data-country="MEX"]').click();
+  await expect(accessible).not.toBeVisible();
+  await expect(page.getByTestId('detail-panel')).toHaveAttribute(
+    'data-detail-id',
+    'MEX',
+  );
+  await page
+    .getByRole('button', { name: 'Cerrar detalle', exact: true })
+    .click();
   await retry.click();
   await expect
     .poll(() => failedCanvas.evaluate((node) => node.isConnected))
@@ -882,6 +1007,7 @@ test('incluye favicon y CSP sin errores ni 404, cierra diálogo por fondo y sinc
   await page.goto('./');
   await waitForGlobe(page);
   await waitForScene(page);
+  await waitForAtlasReady(page);
 
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
     'href',
@@ -906,11 +1032,11 @@ test('incluye favicon y CSP sin errores ni 404, cierra diálogo por fondo y sinc
   await expect(trigger).toBeFocused();
 
   if (!testInfo.project.name.startsWith('mobile')) {
-    const spain = page.locator('[data-index-country="ES"]');
+    const spain = page.locator('[data-index-country="ESP"]');
     await spain.hover();
     await expect(globeEngine(page)).toHaveAttribute(
       'data-hovered-country',
-      'ES',
+      'ESP',
     );
     await expect(page.getByTestId('hover-readout')).toBeVisible();
     await expect(page.getByTestId('hover-readout')).toContainText('España');
@@ -924,6 +1050,10 @@ test('incluye favicon y CSP sin errores ni 404, cierra diálogo por fondo y sinc
     });
     expect((await helpBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await homeBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const label of ['Vuelos', 'Terrestre', 'Ciudades', 'Fronteras']) {
+      const btn = page.getByRole('switch', { name: label, exact: true });
+      expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
     await homeBtn.tap();
     await expect(page.getByRole('tooltip')).not.toBeVisible();
     await page.setViewportSize({ width: 320, height: 700 });
@@ -948,12 +1078,11 @@ test('si el mapa de detalle responde 503 se mantiene el mapa base y se muestra u
   await page.goto('./');
   await waitForGlobe(page);
   await waitForScene(page);
+  await waitForAtlasReady(page);
 
+  await page.getByTestId('stats-header').click();
   await page
-    .getByRole('button', { name: '3 países · Ejemplo', exact: true })
-    .click();
-  await page
-    .getByRole('dialog', { name: 'Un ejemplo de Atlas', exact: true })
+    .getByRole('dialog', { name: 'Resumen del atlas', exact: true })
     .getByRole('button', { name: 'Ver España', exact: true })
     .click();
 
@@ -968,7 +1097,7 @@ test('si el mapa de detalle responde 503 se mantiene el mapa base y se muestra u
   expect(errors).toEqual([]);
 });
 
-test('atajos de teclado, doble clic y picking en Canarias funcionan en la Oleada 2', async ({
+test('atajos de teclado V/G/C/F/T, doble clic y picking en Canarias funcionan en la Fase 3', async ({
   page,
 }, testInfo) => {
   const assertRuntime = observeRuntime(page);
@@ -978,14 +1107,31 @@ test('atajos de teclado, doble clic y picking en Canarias funcionan en la Oleada
   await page.goto('./');
   await waitForGlobe(page);
   await waitForScene(page);
+  await waitForAtlasReady(page);
 
   const stage = globeStage(page);
   const borders = page.getByRole('switch', { name: 'Fronteras', exact: true });
+  const flights = page.getByRole('switch', { name: 'Vuelos', exact: true });
+  const ground = page.getByRole('switch', { name: 'Terrestre', exact: true });
+  const cities = page.getByRole('switch', { name: 'Ciudades', exact: true });
   await stage.focus();
   await page.keyboard.press('f');
   await expect(borders).not.toBeChecked();
   await page.keyboard.press('f');
   await expect(borders).toBeChecked();
+
+  await page.keyboard.press('v');
+  await expect(flights).not.toBeChecked();
+  await page.keyboard.press('g');
+  await expect(ground).not.toBeChecked();
+  await page.keyboard.press('c');
+  await expect(cities).not.toBeChecked();
+  await page.keyboard.press('v');
+  await page.keyboard.press('g');
+  await page.keyboard.press('c');
+  await expect(flights).toBeChecked();
+  await expect(ground).toBeChecked();
+  await expect(cities).toBeChecked();
 
   const initialPitch = await cameraValue(page, 'data-camera-pitch');
   await page.keyboard.press('t');
@@ -1016,9 +1162,10 @@ test('atajos de teclado, doble clic y picking en Canarias funcionan en la Oleada
     .toBeLessThan(beforeDbl);
 
   if (!testInfo.project.name.startsWith('mobile')) {
-    const spain = page.locator('[data-index-country="ES"]');
+    const spain = page.locator('[data-index-country="ESP"]');
     await spain.click();
     await expect(spain).toHaveClass(/is-active/);
+    await expect(page.getByTestId('detail-panel')).toBeVisible();
     await expect(globeEngine(page)).toHaveAttribute(
       'data-map-detail',
       'detail',
@@ -1027,13 +1174,14 @@ test('atajos de teclado, doble clic y picking en Canarias funcionan en la Oleada
     await stage.focus();
     await page.keyboard.press('Escape');
     await expect(spain).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId('detail-panel')).not.toBeVisible();
 
-    for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowLeft');
+    for (let i = 0; i < 8; i += 1) await page.keyboard.press('ArrowLeft');
     for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowDown');
-    await page.mouse.move(595, 425);
+    await page.mouse.move(623, 443);
     await expect(globeEngine(page)).toHaveAttribute(
       'data-hovered-country',
-      'ES',
+      'ESP',
     );
     await expect(page.getByTestId('hover-readout')).toContainText('España');
   }

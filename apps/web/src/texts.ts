@@ -167,7 +167,7 @@ export const texts = {
         {
           title: 'Procesamiento local',
           description:
-            'Para generar tu propio atlas.json en tu ordenador usa npm run ingest -- <ruta> con tu archivo de configuración privado atlas.config.json (ignorado por Git).',
+            'Para procesar tu exportación de Timeline en tu ordenador usa npm run ingest -- &lt;ruta&gt; con tu archivo de configuración privado atlas.config.json (ignorado por Git).',
         },
       ],
     },

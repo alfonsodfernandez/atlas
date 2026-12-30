@@ -597,6 +597,7 @@ export default function createGlobeRenderer(
     cam.intro = false;
     cam.moved = true;
     cam.auto = false;
+    flightPulseUntil = 0;
     options.onInteraction();
   };
 
@@ -718,8 +719,6 @@ export default function createGlobeRenderer(
       if (loaded && !ready) {
         ready = true;
         report('ready');
-        if (flightsVisible && flights.length > 0 && !cam.reduced)
-          triggerPulse();
         if (cam.intro) {
           cam.intro = false;
           if (!cam.reduced)
@@ -953,7 +952,6 @@ export default function createGlobeRenderer(
     setFlights(next: readonly GlobeFlight[]): void {
       flights = next;
       routesDirty = true;
-      if (ready && flightsVisible && next.length > 0) triggerPulse();
       redraw();
     },
     setGroundLegs(next: readonly GlobeGroundLeg[]): void {

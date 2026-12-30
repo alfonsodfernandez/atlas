@@ -1,5 +1,40 @@
 # Rendimiento de ATLAS
 
+## Visualización de datos sintéticos (Fase 3)
+
+La medición del 30 de diciembre de 2026 corresponde a la rama
+`fase-3-visualizacion` sobre `bb267f5` (Fase 2). El visor carga en paralelo
+`public/data/atlas.json` (`synthetic: true`, 9 países, 13 ciudades, 8 viajes,
+12 vuelos y 9 trayectos terrestres), aplica la coropleta logarítmica en
+terracota sobre la LUT GPU existente, y añade dos pasadas WebGL 2 adicionales
+bajo demanda (cintas de vuelos/trayectos y marcadores con clustering) manteniendo
+una profundidad por hardware y `1..3` llamadas de dibujo por fotograma. Los
+mapas de detalle 1:50m permanecen diferidos hasta hacer zoom.
+
+| Medida                              | Oleada 3 (`0afe711`) |         Fase 3 |
+| ----------------------------------- | -------------------: | -------------: |
+| Descarga inicial estimada, bytes    |               40.853 |         53.818 |
+| Subrecursos decodificados, bytes    |               74.072 |        128.929 |
+| Subrecursos solicitados             |                    4 |              5 |
+| JavaScript de build, bytes          |               38.704 |         65.045 |
+| JavaScript de build con gzip, bytes |               15.355 |         23.931 |
+| CSS con gzip, bytes                 |                3.379 |          4.746 |
+| `data/atlas.json` (bruto / gzip), B |                    — | 20.529 / 3.022 |
+| Mapas iniciales (tierra + IDs), B   |               22.119 |         22.119 |
+| Mapas diferidos (tierra + IDs), B   |               61.142 |         61.142 |
+| Muestra fría primer dibujo, ms      |                  343 |            492 |
+
+La estimación inicial suma JavaScript, CSS y `data/atlas.json` con gzip más los
+dos mapas base (excluye HTML y cabeceras). Los cuatro presupuestos de Fase 3
+permanecen verdes (`JS bruto 65.045 / 65.536`, `JS gzip 23.931 / 24.576`,
+`carga inicial 53.818 / 57.344` y `detalle combinado 61.142 / 65.536`).
+[Informe de compilación](fase-3-bundle.json).
+
+La muestra de arranque es una única ejecución fría con Chromium + SwiftShader,
+servidor local, 1280 × 850 a densidad 1 y movimiento reducido (2 tareas largas,
+330 ms acumulados, 5 subrecursos y 128.929 bytes decodificados). No mide FPS en
+hardware físico. [Muestra registrada](fase-3-runtime.json).
+
 ## IDs de país, LUT GPU y modularización del motor (Oleada 3)
 
 La medición del 25 de diciembre de 2026 corresponde a la rama
