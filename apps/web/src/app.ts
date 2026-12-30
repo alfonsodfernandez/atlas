@@ -1,13 +1,26 @@
 import {
   buildAtlasIndex,
+  computeCitiesFocus,
   fetchAtlasData,
   type AtlasIndex,
   type CitySummary,
   type CountrySummary,
-  type FlightLeg,
-  type GroundLeg,
-  type TripSummary,
 } from './data/atlas';
+import {
+  applyAtlasFilters,
+  buildTimelineMonths,
+  DEFAULT_FILTERS,
+  extractFilterOptions,
+  getTripConnections,
+  parseUrlState,
+  searchAtlas,
+  serializeUrlState,
+  type AtlasFilterState,
+  type FilteredAtlasView,
+  type FilterOptions,
+  type PlaceTypeFilter,
+  type SearchResult,
+} from './data/filters';
 import createGlobeRenderer from './globe/GlobeRenderer';
 import type {
   GlobeHandle,
@@ -16,38 +29,21 @@ import type {
   GlobeStatus,
 } from './globe/types';
 import { copy } from './texts';
+import {
+  continentLabel,
+  esc,
+  fmtNum,
+  fmtRange,
+  icon,
+  renderDetailPanelHtml,
+  renderFiltersHtml,
+  renderSearchResultsHtml,
+  renderTripsListHtml,
+  type IconName,
+} from './ui/panels';
 
 type DialogKind = 'help' | 'privacy' | 'accessible' | 'dataset';
-type IconName =
-  | 'home'
-  | 'plus'
-  | 'minus'
-  | 'tilt'
-  | 'rotate'
-  | 'pause'
-  | 'help'
-  | 'close'
-  | 'arrow';
-
-const ESC_MAP: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-const esc = (value: string): string =>
-  value.replace(/[&<>"']/g, (ch) => ESC_MAP[ch] ?? ch);
-
-const icon = (name: IconName): string =>
-  `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const fmtNum = (n: number): string => n.toLocaleString('es-ES');
-const fmtRange = (first: string, last: string): string =>
-  first === last ? first : `${first} – ${last}`;
-const modeLabel = (mode: string): string =>
-  (copy.modes as Record<string, string>)[mode] ?? copy.modes.other;
-const continentLabel = (code: string): string =>
-  (copy.continents as Record<string, string>)[code] ?? code;
+type DrawerTab = 'trips' | 'filters';
 
 const guideItems = (
   values: readonly { title: string; description: string }[],
@@ -72,6 +68,8 @@ const layerSwitch = (
 function template(): string {
   const tt = copy.tooltips;
   const acc = copy.accessibleDialog;
+  const dr = copy.drawer;
+  const tl = copy.timeline;
   return (
     `<a class="skip-link" href="#globo">${copy.skip}</a>` +
     `<div class="atlas-app">` +
@@ -81,11 +79,15 @@ function template(): string {
     `<p class="sr-only" id="globe-instructions">${copy.globeInstructions}</p>` +
     `<div class="sr-only" role="status" aria-live="polite" data-testid="globe-status" data-state="loading">${copy.status.loading}</div><div class="sr-only" role="status" aria-live="polite" data-testid="selection-status"></div>` +
     `</main>` +
-    `<header class="app-header"><div class="brand-cluster"><a class="wordmark" href="#globo" aria-label="${copy.brand}"><svg viewBox="0 0 137 28" aria-hidden="true"><use href="#atlas-wordmark"/></svg><span class="sr-only">ATLAS</span></a><span class="hairline-v" aria-hidden="true"></span><button class="stats-trigger" data-dialog="dataset" data-testid="stats-header" aria-label="${copy.dataset.title}" data-tooltip="${tt.stats}"><span class="demo-dot" aria-hidden="true"></span><span class="stats-primary">${copy.dataset.loading}</span><span class="stats-secondary"></span><span class="synthetic-badge" hidden>${copy.dataset.syntheticBadge}</span></button></div><div class="header-tools"><button class="icon-button help-button" data-dialog="help" aria-label="${copy.help}" data-tooltip="${tt.help}">${icon('help')}</button></div></header>` +
+    `<header class="app-header"><div class="brand-cluster"><a class="wordmark" href="#globo" aria-label="${copy.brand}"><svg viewBox="0 0 137 28" aria-hidden="true"><use href="#atlas-wordmark"/></svg><span class="sr-only">ATLAS</span></a><span class="hairline-v" aria-hidden="true"></span><button class="stats-trigger" data-dialog="dataset" data-testid="stats-header" aria-label="${copy.dataset.title}" data-tooltip="${tt.stats}"><span class="demo-dot" aria-hidden="true"></span><span class="stats-primary">${copy.dataset.loading}</span><span class="stats-secondary"></span><span class="synthetic-badge" hidden>${copy.dataset.syntheticBadge}</span></button></div>` +
+    `<div class="header-tools"><button class="icon-button search-button" data-action="toggle-search" data-testid="search-toggle" aria-label="${copy.search}" aria-expanded="false" data-tooltip="${tt.search}" disabled>${icon('search')}</button><button class="icon-button explore-button" data-action="toggle-drawer" data-testid="explore-toggle" aria-label="${copy.explore}" aria-expanded="false" data-tooltip="${tt.explore}" disabled>${icon('sliders')}<span class="filter-badge" hidden></span></button><button class="icon-button help-button" data-dialog="help" aria-label="${copy.help}" data-tooltip="${tt.help}">${icon('help')}</button></div></header>` +
+    `<div class="search-panel" data-testid="search-panel" role="search" aria-label="${copy.search}" hidden><div class="search-row">${icon('search')}<input type="search" class="search-input" data-testid="search-input" placeholder="${copy.searchPlaceholder}" aria-label="${copy.search}" autocomplete="off" /><button class="icon-button search-close" data-action="close-search" aria-label="${copy.searchClose}">${icon('close')}</button></div><div class="search-dropdown" data-testid="search-results"></div></div>` +
     `<nav class="country-index" aria-label="${copy.dataset.countriesHeading}"><div class="index-list"></div><div class="choropleth-legend" aria-hidden="true"><span>${copy.dataset.legendLess}</span><span class="legend-ramp"></span><span>${copy.dataset.legendMore}</span></div></nav>` +
+    `<aside class="explore-drawer" data-testid="explore-drawer" aria-label="${dr.regionLabel}" hidden><div class="drawer-head"><div class="drawer-tabs" role="tablist"><button class="drawer-tab is-active" role="tab" data-drawer-tab="trips" aria-selected="true">${dr.tripsTab}</button><button class="drawer-tab" role="tab" data-drawer-tab="filters" aria-selected="false">${dr.filtersTab}</button></div><button class="icon-button drawer-close" data-action="close-drawer" aria-label="${copy.closeDrawer}">${icon('close')}</button></div><div class="drawer-body"><section data-drawer-panel="trips"></section><section data-drawer-panel="filters" hidden></section></div></aside>` +
     `<aside class="detail-panel" data-testid="detail-panel" aria-label="${copy.detail.regionLabel}" hidden></aside>` +
     `<div class="hover-readout" data-testid="hover-readout" aria-hidden="true" hidden></div>` +
     `<div class="status-notice" data-testid="status-notice" aria-hidden="true" hidden></div>` +
+    `<div class="timeline-bar" data-testid="timeline-bar" role="group" aria-label="${tl.label}" hidden><button class="icon-button timeline-play" data-action="timeline-play" data-testid="timeline-play" aria-label="${tl.play}" aria-pressed="false">${icon('play')}</button><div class="timeline-track"><div class="timeline-meta"><span class="timeline-label" data-testid="timeline-label">${tl.all}</span><span class="timeline-caption" data-testid="timeline-caption"></span><button class="timeline-reset" data-action="timeline-reset" hidden>${tl.reset}</button></div><input type="range" class="timeline-slider" data-testid="timeline-slider" min="0" max="0" value="0" step="1" aria-label="${tl.label}" /></div></div>` +
     `<div class="stage-controls" role="group" aria-label="${copy.controlsLabel}"><div class="camera-controls">${cameraButton('home', copy.home, tt.home, 'home')}<span class="hairline-v" aria-hidden="true"></span>${cameraButton('zoomOut', copy.zoomOut, tt.zoomOut, 'minus')}${cameraButton('zoomIn', copy.zoomIn, tt.zoomIn, 'plus')}${cameraButton('tilt', copy.tilt, tt.tilt, 'tilt')}<button class="icon-button" data-action="rotation" aria-label="${copy.rotation}" aria-pressed="false" data-tooltip="${tt.pauseRotation}" disabled>${icon('pause')}</button></div><span class="hairline-v controls-sep" aria-hidden="true"></span><div class="layer-controls" role="group" aria-label="${copy.layersLabel}">${layerSwitch('flights', copy.flights, tt.hideFlights)}${layerSwitch('ground', copy.ground, tt.hideGround)}${layerSwitch('cities', copy.cities, tt.hideCities)}${layerSwitch('borders', copy.borders, tt.hideBorders)}</div></div>` +
     `<footer class="app-footer"><div class="credits" aria-label="${copy.attributionsLabel}"><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">${copy.cartographyCredit}</a><span class="credit-dot" aria-hidden="true">·</span><span>${copy.cartographyNote}</span><span class="credit-dot" aria-hidden="true">·</span><a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">${copy.citiesCredit}</a></div><span class="keyboard-hint" aria-hidden="true">${copy.keyboardHint}</span></footer>` +
     `<dialog class="info-dialog" aria-labelledby="dialog-title"><div class="dialog-content"><button class="dialog-close icon-button" data-action="close-dialog" aria-label="${copy.close}">${icon('close')}</button><h2 id="dialog-title" tabindex="-1"></h2>` +
@@ -95,28 +97,6 @@ function template(): string {
     `<section data-panel="dataset" hidden><p class="synthetic-banner" data-dataset-notice hidden></p><dl class="dataset-kpis" data-dataset-kpis></dl><div class="demo-option"><div><strong>${copy.dataset.toggleChoropleth}</strong><p>${copy.dataset.toggleChoroplethDesc}</p></div><button class="compact-switch" role="switch" data-action="choropleth" aria-label="${copy.dataset.toggleChoropleth}" aria-checked="true" disabled><span class="switch-track" aria-hidden="true"><span></span></span></button></div><div class="demo-countries" data-dataset-countries></div></section>` +
     `</div></dialog></div><div id="control-tooltip" class="control-tooltip" role="tooltip" hidden></div>`
   );
-}
-
-function renderTripCard(trip: TripSummary): string {
-  const modes = trip.modes.map(modeLabel).join(' · ');
-  return `<li class="trip-card"><div class="trip-head"><strong>${esc(trip.title)}</strong><span>${fmtNum(trip.days)} ${copy.dataset.daysUnit}</span></div><div class="trip-meta">${esc(fmtRange(trip.startDate, trip.endDate))}${modes ? ` · ${esc(modes)}` : ''} · ${fmtNum(trip.distanceKm)} km</div></li>`;
-}
-
-function renderFlightItem(fl: FlightLeg, currentCityId: string): string {
-  const outbound = fl.fromCityId === currentCityId;
-  const route =
-    fl.fromIata && fl.toIata
-      ? `${fl.fromIata} → ${fl.toIata}`
-      : outbound
-        ? (fl.toAdm0 ?? '—')
-        : (fl.fromAdm0 ?? '—');
-  return `<li><span class="conn-kind">${copy.modes.flight}</span><strong>${esc(route)}</strong><span>${esc(fl.date)} · ${fmtNum(fl.distanceKm)} km</span></li>`;
-}
-
-function renderGroundItem(leg: GroundLeg, index: AtlasIndex): string {
-  const fromName = index.citiesById.get(leg.fromCityId)?.name ?? leg.fromCityId;
-  const toName = index.citiesById.get(leg.toCityId)?.name ?? leg.toCityId;
-  return `<li><span class="conn-kind">${esc(modeLabel(leg.mode))}</span><strong>${esc(fromName)} → ${esc(toName)}</strong><span>${esc(leg.date)} · ${fmtNum(leg.distanceKm)} km</span></li>`;
 }
 
 export function mountAtlas(root: HTMLElement): () => void {
@@ -141,6 +121,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     if (node.textContent !== value) node.textContent = value;
   };
 
+  const appShell = query<HTMLElement>('.atlas-app');
   const stage = query<HTMLElement>('.globe-stage');
   const host = query<HTMLDivElement>('.native-globe');
   const statusNode = query<HTMLElement>('[data-testid="globe-status"]');
@@ -150,9 +131,37 @@ export function mountAtlas(root: HTMLElement): () => void {
   const statsPrimary = query<HTMLElement>('.stats-primary');
   const statsSecondary = query<HTMLElement>('.stats-secondary');
   const syntheticBadge = query<HTMLElement>('.synthetic-badge');
+  const searchToggle = query<HTMLButtonElement>(
+    '[data-testid="search-toggle"]',
+  );
+  const searchPanel = query<HTMLElement>('[data-testid="search-panel"]');
+  const searchInput = query<HTMLInputElement>('[data-testid="search-input"]');
+  const searchDropdown = query<HTMLElement>('[data-testid="search-results"]');
+  const exploreToggle = query<HTMLButtonElement>(
+    '[data-testid="explore-toggle"]',
+  );
+  const filterBadge = query<HTMLElement>('.filter-badge');
+  const exploreDrawer = query<HTMLElement>('[data-testid="explore-drawer"]');
+  const drawerTabs = queryAll<HTMLButtonElement>('[data-drawer-tab]');
+  const tripsPanel = query<HTMLElement>('[data-drawer-panel="trips"]');
+  const filtersPanel = query<HTMLElement>('[data-drawer-panel="filters"]');
   const indexList = query<HTMLElement>('.index-list');
   const detailPanel = query<HTMLElement>('[data-testid="detail-panel"]');
   const countryIndex = query<HTMLElement>('.country-index');
+  const timelineBar = query<HTMLElement>('[data-testid="timeline-bar"]');
+  const timelinePlayBtn = query<HTMLButtonElement>(
+    '[data-testid="timeline-play"]',
+  );
+  const timelineSlider = query<HTMLInputElement>(
+    '[data-testid="timeline-slider"]',
+  );
+  const timelineLabel = query<HTMLElement>('[data-testid="timeline-label"]');
+  const timelineCaption = query<HTMLElement>(
+    '[data-testid="timeline-caption"]',
+  );
+  const timelineResetBtn = query<HTMLButtonElement>(
+    '[data-action="timeline-reset"]',
+  );
   const fallback = query<HTMLElement>('.globe-fallback');
   const errorDescription = query<HTMLElement>('.error-description');
   const rotationButton = query<HTMLButtonElement>('[data-action="rotation"]');
@@ -192,7 +201,21 @@ export function mountAtlas(root: HTMLElement): () => void {
   let groundVisible = true;
   let citiesVisible = true;
   let atlasIndex: AtlasIndex | null = null;
+  let filterOptions: FilterOptions | null = null;
+  let timelineMonths: string[] = [];
+  let filters: AtlasFilterState = { ...DEFAULT_FILTERS };
+  let filteredView: FilteredAtlasView | null = null;
   let selection: GlobeSelection = null;
+  let tourStopIndex = 0;
+  let tourTimer: number | undefined;
+  let timelineTimer: number | undefined;
+  let copyTimer: number | undefined;
+  let linkCopied = false;
+  let drawerOpen = false;
+  let drawerTab: DrawerTab = 'trips';
+  let searchOpen = false;
+  let searchResults: SearchResult[] = [];
+  let searchActiveIndex = -1;
   let hoveredCountry: string | null = null;
   let hoveredMarker: GlobeMarker | null = null;
   let activeDialog: DialogKind | null = null;
@@ -210,6 +233,29 @@ export function mountAtlas(root: HTMLElement): () => void {
     window.clearTimeout(hideTimer);
     hideTimer = undefined;
   };
+  const stopTimelinePlay = (): void => {
+    if (timelineTimer === undefined) return;
+    window.clearInterval(timelineTimer);
+    timelineTimer = undefined;
+    timelinePlayBtn.setAttribute('aria-pressed', 'false');
+    timelinePlayBtn.setAttribute('aria-label', copy.timeline.play);
+    timelinePlayBtn.innerHTML = icon('play');
+  };
+  const stopTourPlay = (rerender = true): void => {
+    if (tourTimer === undefined) return;
+    window.clearInterval(tourTimer);
+    tourTimer = undefined;
+    if (rerender) renderDetailPanel();
+  };
+  const syncUrlState = (): void => {
+    if (!atlasIndex) return;
+    const lastMonth = timelineMonths[timelineMonths.length - 1] ?? null;
+    const qs = serializeUrlState(selection, filters, lastMonth);
+    const next = `${window.location.pathname}${qs}${window.location.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(null, '', next);
+  };
+
   const positionTooltip = (): void => {
     if (!tooltipTarget || tooltip.hidden) return;
     const box = tooltipTarget.getBoundingClientRect();
@@ -255,7 +301,9 @@ export function mountAtlas(root: HTMLElement): () => void {
         ? selection.code
         : selection?.kind === 'city'
           ? (atlasIndex?.citiesById.get(selection.id)?.adm0 ?? null)
-          : null;
+          : selection?.kind === 'trip'
+            ? (selection.countries[0] ?? null)
+            : null;
     for (const button of queryAll<HTMLButtonElement>('[data-index-country]')) {
       const code = button.dataset.indexCountry ?? '';
       button.classList.toggle('is-active', code === activeAdm0);
@@ -268,9 +316,9 @@ export function mountAtlas(root: HTMLElement): () => void {
           : `${fmtNum(hoveredMarker.days)} ${copy.dataset.daysUnit}`;
       setText(hoverReadout, `${hoveredMarker.label} · ${extra}`);
       hoverReadout.hidden = false;
-    } else if (hoveredCountry && atlasIndex && choroplethVisible) {
-      const c = atlasIndex.countriesByAdm0.get(hoveredCountry);
-      if (c) {
+    } else if (hoveredCountry && filteredView && choroplethVisible) {
+      const c = filteredView.countries.find((x) => x.adm0 === hoveredCountry);
+      if (c && atlasIndex) {
         const badge = atlasIndex.data.synthetic
           ? ` · ${copy.dataset.syntheticBadge}`
           : '';
@@ -279,9 +327,7 @@ export function mountAtlas(root: HTMLElement): () => void {
           `${c.nameEs} · ${fmtNum(c.days)} ${copy.dataset.daysUnit}${badge}`,
         );
         hoverReadout.hidden = false;
-      } else {
-        hoverReadout.hidden = true;
-      }
+      } else hoverReadout.hidden = true;
     } else {
       hoverReadout.hidden = true;
     }
@@ -295,84 +341,132 @@ export function mountAtlas(root: HTMLElement): () => void {
       detailPanel.replaceChildren();
       return;
     }
-    const syntheticPill = atlasIndex.data.synthetic
-      ? `<span class="synthetic-badge">${copy.dataset.syntheticBadge}</span>`
-      : '';
-
-    if (selection.kind === 'country') {
-      const country: CountrySummary | undefined =
-        atlasIndex.countriesByAdm0.get(selection.code);
-      if (!country) {
-        detailPanel.hidden = true;
-        return;
-      }
-      const cities = atlasIndex.citiesByAdm0.get(country.adm0) ?? [];
-      const trips = atlasIndex.tripsByAdm0.get(country.adm0) ?? [];
-      detailPanel.dataset.detailKind = 'country';
-      detailPanel.dataset.detailId = country.adm0;
-      detailPanel.innerHTML =
-        `<div class="detail-head"><div class="detail-eyebrow"><span>${esc(continentLabel(country.continent))}</span>${syntheticPill}</div><button class="icon-button detail-close" data-action="close-detail" aria-label="${copy.closeDetail}">${icon('close')}</button></div>` +
-        `<h2 class="detail-title">${esc(country.nameEs)}</h2>` +
-        `<dl class="detail-kpis"><div><dt>${copy.detail.days}</dt><dd>${fmtNum(country.days)}</dd></div><div><dt>${copy.detail.cities}</dt><dd>${fmtNum(country.citiesCount)}</dd></div><div class="kpi-wide"><dt>${copy.detail.period}</dt><dd>${esc(fmtRange(country.firstDate, country.lastDate))}</dd></div></dl>` +
-        `<section class="detail-section"><h3>${copy.detail.citiesHeading}</h3><ul class="city-list">${cities
-          .map(
-            (city) =>
-              `<li><button class="city-link" data-city="${esc(city.id)}"><span><strong>${esc(city.name)}</strong>${city.isBase ? `<small class="base-tag">${copy.dataset.baseBadge}</small>` : ''}</span><span class="city-days">${fmtNum(city.days)} d ${icon('arrow')}</span></button></li>`,
-          )
-          .join('')}</ul></section>` +
-        `<section class="detail-section"><h3>${copy.detail.tripsHeading}</h3>${
-          trips.length > 0
-            ? `<ul class="trip-list">${trips.map(renderTripCard).join('')}</ul>`
-            : `<p class="muted-note">${copy.detail.noTrips}</p>`
-        }</section>`;
-      detailPanel.hidden = false;
-      return;
-    }
-
-    const city: CitySummary | undefined = atlasIndex.citiesById.get(
-      selection.id,
+    const html = renderDetailPanelHtml(
+      selection,
+      atlasIndex,
+      tourStopIndex,
+      tourTimer !== undefined,
+      linkCopied,
     );
-    if (!city) {
+    if (!html) {
       detailPanel.hidden = true;
       return;
     }
-    const country = atlasIndex.countriesByAdm0.get(city.adm0);
-    const trips = atlasIndex.tripsByCityId.get(city.id) ?? [];
-    const flights = atlasIndex.flightsByCityId.get(city.id) ?? [];
-    const ground = atlasIndex.groundByCityId.get(city.id) ?? [];
-    const subtitle = [city.region, country?.nameEs].filter(Boolean).join(' · ');
-    detailPanel.dataset.detailKind = 'city';
-    detailPanel.dataset.detailId = city.id;
-    detailPanel.innerHTML =
-      `<div class="detail-head">${country ? `<button class="back-country" data-country="${esc(country.adm0)}">${copy.detail.backToCountry} ${esc(country.nameEs)}</button>` : '<span></span>'}<button class="icon-button detail-close" data-action="close-detail" aria-label="${copy.closeDetail}">${icon('close')}</button></div>` +
-      `<div class="detail-eyebrow"><span>${esc(subtitle)}</span>${city.isBase ? `<span class="base-tag">${copy.dataset.baseBadge}</span>` : ''}${syntheticPill}</div>` +
-      `<h2 class="detail-title">${esc(city.name)}</h2>` +
-      `<dl class="detail-kpis"><div><dt>${copy.detail.days}</dt><dd>${fmtNum(city.days)}</dd></div><div><dt>${copy.detail.visits}</dt><dd>${fmtNum(city.visits)}</dd></div><div class="kpi-wide"><dt>${copy.detail.period}</dt><dd>${esc(fmtRange(city.firstDate, city.lastDate))}</dd></div></dl>` +
-      `<section class="detail-section"><h3>${copy.detail.tripsHeading}</h3>${
-        trips.length > 0
-          ? `<ul class="trip-list">${trips.map(renderTripCard).join('')}</ul>`
-          : `<p class="muted-note">${copy.detail.noTrips}</p>`
-      }</section>` +
-      `<section class="detail-section"><h3>${copy.detail.connectionsHeading}</h3>${
-        flights.length > 0 || ground.length > 0
-          ? `<ul class="conn-list">${flights.map((f) => renderFlightItem(f, city.id)).join('')}${ground.map((g) => renderGroundItem(g, atlasIndex!)).join('')}</ul>`
-          : `<p class="muted-note">${copy.detail.noConnections}</p>`
-      }</section>`;
+    detailPanel.dataset.detailKind = selection.kind;
+    detailPanel.dataset.detailId =
+      selection.kind === 'country' ? selection.code : selection.id;
+    detailPanel.innerHTML = html;
     detailPanel.hidden = false;
+  };
+
+  const renderDrawerContent = (): void => {
+    if (!atlasIndex || !filterOptions || !filteredView) return;
+    const activeTripId = selection?.kind === 'trip' ? selection.id : null;
+    tripsPanel.innerHTML = renderTripsListHtml(
+      filteredView,
+      atlasIndex.data.synthetic,
+      activeTripId,
+    );
+    filtersPanel.innerHTML = renderFiltersHtml(
+      filters,
+      filterOptions,
+      filteredView,
+    );
+  };
+
+  const syncTimelineUi = (): void => {
+    if (timelineMonths.length === 0) {
+      timelineBar.hidden = true;
+      return;
+    }
+    const lastIdx = timelineMonths.length - 1;
+    const activeIdx = filters.untilMonth
+      ? Math.max(0, timelineMonths.indexOf(filters.untilMonth))
+      : lastIdx;
+    timelineSlider.max = String(lastIdx);
+    timelineSlider.value = String(activeIdx);
+    const isFull = activeIdx === lastIdx;
+    setText(
+      timelineLabel,
+      isFull
+        ? copy.timeline.all
+        : `${copy.timeline.until} ${timelineMonths[activeIdx]!}`,
+    );
+    timelineResetBtn.hidden = isFull;
+    if (isFull) setText(timelineCaption, '');
+    timelineBar.hidden = false;
+  };
+
+  const pushDataToRenderer = (): void => {
+    if (!renderer || !filteredView) return;
+    renderer.setCountries(filteredView.countryEntries);
+    renderer.setCountryStyles(filteredView.countryStyles);
+    renderer.setDemoVisible(choroplethVisible);
+    renderer.setCities(filteredView.cities);
+    renderer.setFlights(filteredView.flights);
+    renderer.setGroundLegs(filteredView.groundLegs);
+    renderer.setFlightsVisible(flightsVisible);
+    renderer.setGroundVisible(groundVisible);
+    renderer.setCitiesVisible(citiesVisible);
+    renderer.setSelection(selection);
+  };
+
+  const applyFiltersAndRender = (syncUrl = true): void => {
+    if (!atlasIndex) return;
+    filteredView = applyAtlasFilters(atlasIndex, filters);
+    const s = filteredView;
+    const cUnit =
+      s.countries.length === 1
+        ? copy.dataset.countryUnit
+        : copy.dataset.countriesUnit;
+    const ciUnit =
+      s.cities.length === 1 ? copy.dataset.cityUnit : copy.dataset.citiesUnit;
+    const tUnit =
+      s.trips.length === 1 ? copy.dataset.tripUnit : copy.dataset.tripsUnit;
+    setText(
+      statsPrimary,
+      `${fmtNum(s.countries.length)} ${cUnit} · ${fmtNum(s.cities.length)} ${ciUnit}`,
+    );
+    setText(statsSecondary, `${fmtNum(s.trips.length)} ${tUnit}`);
+    filterBadge.hidden = s.activeFilterCount === 0;
+    setText(
+      filterBadge,
+      s.activeFilterCount > 0 ? String(s.activeFilterCount) : '',
+    );
+
+    indexList.innerHTML = s.countries
+      .map(
+        (c) =>
+          `<button class="index-item" data-index-country="${esc(c.adm0)}"><span class="index-code">${esc(c.iso2)}</span><span class="index-name">${esc(c.nameEs)}</span><span class="index-days">${fmtNum(c.days)}d</span></button>`,
+      )
+      .join('');
+
+    if (selection) {
+      const cur = selection;
+      const valid =
+        (cur.kind === 'country' &&
+          s.countries.some((c) => c.adm0 === cur.code)) ||
+        (cur.kind === 'city' && s.cities.some((c) => c.id === cur.id)) ||
+        (cur.kind === 'trip' && s.trips.some((t) => t.id === cur.id));
+      if (!valid) {
+        stopTourPlay(false);
+        selection = null;
+        setText(selectionNode, '');
+      }
+    }
+
+    syncTimelineUi();
+    renderDrawerContent();
+    renderDetailPanel();
+    pushDataToRenderer();
+    updateControls();
+    if (syncUrl) syncUrlState();
   };
 
   const renderDatasetUi = (): void => {
     if (!atlasIndex) return;
     const { data } = atlasIndex;
     const s = data.summary;
-    setText(
-      statsPrimary,
-      `${fmtNum(s.countriesCount)} ${copy.dataset.countriesUnit} · ${fmtNum(s.citiesCount)} ${copy.dataset.citiesUnit}`,
-    );
-    setText(
-      statsSecondary,
-      `${fmtNum(s.tripsCount)} ${copy.dataset.tripsUnit}`,
-    );
     syntheticBadge.hidden = !data.synthetic;
     const noticeText =
       data.notice ?? (data.synthetic ? copy.dataset.syntheticNotice : '');
@@ -401,13 +495,6 @@ export function mountAtlas(root: HTMLElement): () => void {
       `<div><dt>${copy.dataset.distanceLabel}</dt><dd>${fmtNum(s.flightDistanceKm)} km</dd></div>` +
       `<div><dt>${copy.dataset.groundDistanceLabel}</dt><dd>${fmtNum(s.groundDistanceKm)} km</dd></div>`;
 
-    indexList.innerHTML = data.countries
-      .map(
-        (c) =>
-          `<button class="index-item" data-index-country="${esc(c.adm0)}"><span class="index-code">${esc(c.iso2)}</span><span class="index-name">${esc(c.nameEs)}</span><span class="index-days">${fmtNum(c.days)}d</span></button>`,
-      )
-      .join('');
-
     datasetCountries.innerHTML = data.countries
       .map(
         (c) =>
@@ -428,8 +515,6 @@ export function mountAtlas(root: HTMLElement): () => void {
             .join('')}</ul></div>`;
         })
         .join('');
-    syncIndexState();
-    renderDetailPanel();
   };
 
   const updateControls = (): void => {
@@ -445,6 +530,8 @@ export function mountAtlas(root: HTMLElement): () => void {
     for (const btn of [flightsButton, groundButton, citiesButton]) {
       btn.disabled = !ready || !hasData;
     }
+    searchToggle.disabled = !hasData;
+    exploreToggle.disabled = !hasData;
     choroplethButton.disabled = !ready || !hasData;
     rotationButton.disabled = !ready || reducedMotion;
     const rotating = autoRotate && ready && !reducedMotion;
@@ -528,18 +615,54 @@ export function mountAtlas(root: HTMLElement): () => void {
     updateControls();
   };
 
-  const pushDataToRenderer = (): void => {
-    if (!renderer || !atlasIndex) return;
-    renderer.setCountries(atlasIndex.countryEntries);
-    renderer.setCountryStyles(atlasIndex.countryStyles);
-    renderer.setDemoVisible(choroplethVisible);
-    renderer.setCities(atlasIndex.data.cities);
-    renderer.setFlights(atlasIndex.data.flights);
-    renderer.setGroundLegs(atlasIndex.data.groundLegs);
-    renderer.setFlightsVisible(flightsVisible);
-    renderer.setGroundVisible(groundVisible);
-    renderer.setCitiesVisible(citiesVisible);
-    renderer.setSelection(selection);
+  const setDrawerOpen = (next: boolean, tab?: DrawerTab): void => {
+    if (tab) drawerTab = tab;
+    drawerOpen = next;
+    exploreDrawer.hidden = !drawerOpen;
+    exploreToggle.setAttribute('aria-expanded', String(drawerOpen));
+    appShell.classList.toggle('has-drawer', drawerOpen);
+    for (const btn of drawerTabs) {
+      const isActive = btn.dataset.drawerTab === drawerTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+    tripsPanel.hidden = drawerTab !== 'trips';
+    filtersPanel.hidden = drawerTab !== 'filters';
+    if (drawerOpen) {
+      hideTooltip();
+      setSearchOpen(false);
+      renderDrawerContent();
+    }
+  };
+
+  const renderSearch = (): void => {
+    if (!atlasIndex) return;
+    searchResults = searchAtlas(searchInput.value, atlasIndex);
+    searchActiveIndex = searchResults.length > 0 ? 0 : -1;
+    searchDropdown.innerHTML = searchInput.value.trim()
+      ? renderSearchResultsHtml(searchResults)
+      : '';
+    syncSearchActive();
+  };
+  const syncSearchActive = (): void => {
+    const items =
+      searchDropdown.querySelectorAll<HTMLButtonElement>('.search-item');
+    items.forEach((btn, idx) =>
+      btn.classList.toggle('is-active', idx === searchActiveIndex),
+    );
+  };
+  const setSearchOpen = (next: boolean, restore = false): void => {
+    searchOpen = next;
+    searchPanel.hidden = !next;
+    searchToggle.setAttribute('aria-expanded', String(next));
+    if (next) {
+      hideTooltip();
+      searchInput.focus({ preventScroll: true });
+      searchInput.select();
+      renderSearch();
+    } else if (restore) {
+      searchToggle.focus({ preventScroll: true });
+    }
   };
 
   const titles: Record<DialogKind, string> = {
@@ -551,6 +674,7 @@ export function mountAtlas(root: HTMLElement): () => void {
   const openDialog = (kind: DialogKind, trigger?: HTMLElement): void => {
     hideTooltip();
     stopRotation();
+    stopTimelinePlay();
     if (!dialog.open)
       returnFocus =
         trigger ??
@@ -570,18 +694,28 @@ export function mountAtlas(root: HTMLElement): () => void {
     if (restoreFocus) returnFocus?.focus({ preventScroll: true });
     returnFocus = null;
   };
-  const clearSelection = (): void => {
+  const clearSelection = (syncUrl = true): void => {
+    stopTourPlay(false);
     if (!selection) return;
     selection = null;
+    tourStopIndex = 0;
     renderer?.setSelection(null);
     setText(selectionNode, '');
     renderDetailPanel();
+    renderDrawerContent();
     syncIndexState();
+    if (syncUrl) syncUrlState();
   };
-  const selectCountry = (adm0: string, focusStage = true): void => {
+  const selectCountry = (
+    adm0: string,
+    focusStage = true,
+    syncUrl = true,
+  ): void => {
     if (!atlasIndex) return;
-    const country = atlasIndex.countriesByAdm0.get(adm0);
+    const country: CountrySummary | undefined =
+      atlasIndex.countriesByAdm0.get(adm0);
     if (!country) return;
+    stopTourPlay(false);
     if (!choroplethVisible) {
       choroplethVisible = true;
       renderer?.setDemoVisible(true);
@@ -601,12 +735,19 @@ export function mountAtlas(root: HTMLElement): () => void {
       `${country.nameEs}. ${fmtNum(country.days)} ${copy.dataset.daysUnit}.`,
     );
     renderDetailPanel();
+    renderDrawerContent();
     updateControls();
+    if (syncUrl) syncUrlState();
   };
-  const selectCity = (cityId: string, focusStage = true): void => {
+  const selectCity = (
+    cityId: string,
+    focusStage = true,
+    syncUrl = true,
+  ): void => {
     if (!atlasIndex) return;
-    const city = atlasIndex.citiesById.get(cityId);
+    const city: CitySummary | undefined = atlasIndex.citiesById.get(cityId);
     if (!city) return;
+    stopTourPlay(false);
     selection = { kind: 'city', id: city.id };
     if (dialog.open) closeDialog(false);
     stopRotation();
@@ -621,7 +762,186 @@ export function mountAtlas(root: HTMLElement): () => void {
       `${city.name}. ${fmtNum(city.days)} ${copy.dataset.daysUnit}.`,
     );
     renderDetailPanel();
+    renderDrawerContent();
     updateControls();
+    if (syncUrl) syncUrlState();
+  };
+  const focusTripStop = (
+    tripId: string,
+    nextIdx: number,
+    syncUrl = false,
+  ): void => {
+    if (!atlasIndex) return;
+    const trip = atlasIndex.data.trips.find((t) => t.id === tripId);
+    if (!trip || trip.stops.length === 0) return;
+    const clamped =
+      ((nextIdx % trip.stops.length) + trip.stops.length) % trip.stops.length;
+    tourStopIndex = clamped;
+    const stop = trip.stops[clamped]!;
+    const city = atlasIndex.citiesById.get(stop.cityId);
+    const conn = getTripConnections(trip, atlasIndex);
+    selection = {
+      kind: 'trip',
+      id: trip.id,
+      cityIds: trip.stops.map((s) => s.cityId),
+      countries: trip.countries,
+      flightIds: conn.flights.map((f) => f.id),
+      groundIds: conn.groundLegs.map((g) => g.id),
+      activeCityId: stop.cityId,
+    };
+    if (renderer && status.state === 'ready') {
+      if (city) renderer.goTo(city.lng, city.lat, 0.46);
+      renderer.setSelection(selection);
+    }
+    setText(selectionNode, `${trip.title}: ${stop.cityName}.`);
+    renderDetailPanel();
+    if (syncUrl) syncUrlState();
+  };
+  const selectTrip = (
+    tripId: string,
+    stopIdx: number | null = null,
+    syncUrl = true,
+  ): void => {
+    if (!atlasIndex) return;
+    const trip = atlasIndex.data.trips.find((t) => t.id === tripId);
+    if (!trip) return;
+    stopTourPlay(false);
+    stopTimelinePlay();
+    stopRotation();
+    if (dialog.open) closeDialog(false);
+    const conn = getTripConnections(trip, atlasIndex);
+    tourStopIndex = stopIdx ?? 0;
+    const activeStop = trip.stops[tourStopIndex];
+    selection = {
+      kind: 'trip',
+      id: trip.id,
+      cityIds: trip.stops.map((s) => s.cityId),
+      countries: trip.countries,
+      flightIds: conn.flights.map((f) => f.id),
+      groundIds: conn.groundLegs.map((g) => g.id),
+      activeCityId: activeStop?.cityId ?? null,
+    };
+    const tripCities = trip.stops
+      .map((s) => atlasIndex!.citiesById.get(s.cityId))
+      .filter((c): c is CitySummary => Boolean(c));
+    if (renderer && status.state === 'ready') {
+      if (stopIdx !== null && activeStop) {
+        const city = atlasIndex.citiesById.get(activeStop.cityId);
+        if (city) renderer.goTo(city.lng, city.lat, 0.46);
+      } else {
+        const focus = computeCitiesFocus(tripCities);
+        renderer.goTo(focus.longitude, focus.latitude, undefined, focus.span);
+      }
+      renderer.setSelection(selection);
+    }
+    setText(
+      selectionNode,
+      `${trip.title}. ${fmtNum(trip.days)} ${copy.dataset.daysUnit}.`,
+    );
+    renderDetailPanel();
+    renderDrawerContent();
+    updateControls();
+    if (syncUrl) syncUrlState();
+  };
+  const toggleTourPlay = (): void => {
+    if (!selection || selection.kind !== 'trip' || !atlasIndex) return;
+    if (tourTimer !== undefined) {
+      stopTourPlay();
+      return;
+    }
+    const tripId = selection.id;
+    const trip = atlasIndex.data.trips.find((t) => t.id === tripId);
+    if (!trip || trip.stops.length <= 1) return;
+    stopRotation();
+    if (tourStopIndex >= trip.stops.length - 1) focusTripStop(tripId, 0);
+    tourTimer = window.setInterval(() => {
+      if (disposed || document.hidden || selection?.kind !== 'trip') {
+        stopTourPlay();
+        return;
+      }
+      const next = tourStopIndex + 1;
+      if (next >= trip.stops.length) {
+        stopTourPlay();
+        return;
+      }
+      focusTripStop(tripId, next);
+    }, 2_200);
+    renderDetailPanel();
+  };
+  const setTimelineIndex = (idx: number, flyToTrip = false): void => {
+    if (!atlasIndex || timelineMonths.length === 0) return;
+    const lastIdx = timelineMonths.length - 1;
+    const clamped = Math.max(0, Math.min(lastIdx, idx));
+    const month = timelineMonths[clamped]!;
+    filters = {
+      ...filters,
+      untilMonth: clamped === lastIdx ? null : month,
+    };
+    const startingTrip = atlasIndex.data.trips.find(
+      (t) => t.startDate === month,
+    );
+    if (startingTrip) {
+      setText(timelineCaption, startingTrip.title);
+      if (flyToTrip && renderer && status.state === 'ready') {
+        const stopCities = startingTrip.stops
+          .map((s) => atlasIndex!.citiesById.get(s.cityId))
+          .filter((c): c is CitySummary => Boolean(c));
+        if (stopCities.length > 0) {
+          const focus = computeCitiesFocus(stopCities);
+          renderer.goTo(focus.longitude, focus.latitude, undefined, focus.span);
+        }
+      }
+    } else if (clamped === lastIdx) {
+      setText(timelineCaption, '');
+    }
+    applyFiltersAndRender(true);
+  };
+  const toggleTimelinePlay = (): void => {
+    if (!atlasIndex || timelineMonths.length <= 1) return;
+    if (timelineTimer !== undefined) {
+      stopTimelinePlay();
+      return;
+    }
+    stopRotation();
+    stopTourPlay(false);
+    const lastIdx = timelineMonths.length - 1;
+    let currentIdx = filters.untilMonth
+      ? Math.max(0, timelineMonths.indexOf(filters.untilMonth))
+      : lastIdx;
+    if (currentIdx >= lastIdx) currentIdx = 0;
+    setTimelineIndex(currentIdx, true);
+    timelinePlayBtn.setAttribute('aria-pressed', 'true');
+    timelinePlayBtn.setAttribute('aria-label', copy.timeline.pause);
+    timelinePlayBtn.innerHTML = icon('pause');
+    timelineTimer = window.setInterval(() => {
+      if (disposed || document.hidden) {
+        stopTimelinePlay();
+        return;
+      }
+      currentIdx += 1;
+      if (currentIdx >= timelineMonths.length) {
+        stopTimelinePlay();
+        return;
+      }
+      setTimelineIndex(currentIdx, true);
+      if (currentIdx === lastIdx) stopTimelinePlay();
+    }, 650);
+  };
+  const applyUrlState = (search: string): void => {
+    if (!atlasIndex) return;
+    const parsed = parseUrlState(search, atlasIndex, timelineMonths);
+    filters = parsed.filters;
+    selection = null;
+    applyFiltersAndRender(false);
+    if (parsed.trip) selectTrip(parsed.trip, null, false);
+    else if (parsed.city) selectCity(parsed.city, false, false);
+    else if (parsed.country) selectCountry(parsed.country, false, false);
+  };
+  const chooseSearchResult = (item: SearchResult): void => {
+    setSearchOpen(false);
+    if (item.kind === 'country') selectCountry(item.id, false);
+    else if (item.kind === 'city') selectCity(item.id, false);
+    else selectTrip(item.id);
   };
 
   const initializeGlobe = (): void => {
@@ -633,7 +953,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     updateStatus({ state: 'loading' });
     try {
       renderer = createGlobeRenderer(host, {
-        countries: atlasIndex?.countryEntries ?? [],
+        countries: filteredView?.countryEntries ?? [],
         autoRotate,
         bordersVisible,
         demoVisible: choroplethVisible,
@@ -641,7 +961,11 @@ export function mountAtlas(root: HTMLElement): () => void {
         groundVisible,
         citiesVisible,
         reducedMotion,
-        onInteraction: stopRotation,
+        onInteraction: () => {
+          stopRotation();
+          stopTimelinePlay();
+          stopTourPlay();
+        },
         onStatus: (next: GlobeStatus) => {
           if (!disposed && ownGeneration === generation) updateStatus(next);
         },
@@ -711,6 +1035,68 @@ export function mountAtlas(root: HTMLElement): () => void {
       openDialog(kind, button);
       return;
     }
+    const sKind = button.dataset.searchKind;
+    const sId = button.dataset.searchId;
+    if ((sKind === 'country' || sKind === 'city' || sKind === 'trip') && sId) {
+      chooseSearchResult({ kind: sKind, id: sId, title: '', subtitle: '' });
+      return;
+    }
+    const tab = button.dataset.drawerTab;
+    if (tab === 'trips' || tab === 'filters') {
+      setDrawerOpen(true, tab);
+      return;
+    }
+    if ('filterYear' in button.dataset) {
+      stopTimelinePlay();
+      filters = { ...filters, year: button.dataset.filterYear || null };
+      applyFiltersAndRender(true);
+      return;
+    }
+    if ('filterContinent' in button.dataset) {
+      filters = {
+        ...filters,
+        continent: button.dataset.filterContinent || null,
+      };
+      applyFiltersAndRender(true);
+      return;
+    }
+    if ('filterMode' in button.dataset) {
+      filters = { ...filters, mode: button.dataset.filterMode || null };
+      applyFiltersAndRender(true);
+      return;
+    }
+    if (button.dataset.filterPlace) {
+      filters = {
+        ...filters,
+        placeType: button.dataset.filterPlace as PlaceTypeFilter,
+      };
+      applyFiltersAndRender(true);
+      return;
+    }
+    const tripId = button.dataset.trip;
+    if (tripId) {
+      selectTrip(tripId);
+      return;
+    }
+    const tourStop = button.dataset.tourStop;
+    if (tourStop !== undefined && selection?.kind === 'trip') {
+      stopTourPlay(false);
+      focusTripStop(selection.id, Number(tourStop));
+      return;
+    }
+    const tourAction = button.dataset.tour;
+    if (tourAction && selection?.kind === 'trip') {
+      if (tourAction === 'prev') {
+        stopTourPlay(false);
+        focusTripStop(selection.id, tourStopIndex - 1);
+      } else if (tourAction === 'next') {
+        stopTourPlay(false);
+        focusTripStop(selection.id, tourStopIndex + 1);
+      } else if (tourAction === 'play') {
+        toggleTourPlay();
+      }
+      return;
+    }
     const cityId = button.dataset.city;
     if (cityId) {
       selectCity(cityId, false);
@@ -729,7 +1115,30 @@ export function mountAtlas(root: HTMLElement): () => void {
     const action = button.dataset.action;
     if (action === 'close-dialog') closeDialog();
     else if (action === 'close-detail') clearSelection();
-    else if (action === 'retry') initializeGlobe();
+    else if (action === 'toggle-drawer') setDrawerOpen(!drawerOpen);
+    else if (action === 'close-drawer') setDrawerOpen(false);
+    else if (action === 'toggle-search') setSearchOpen(!searchOpen, searchOpen);
+    else if (action === 'close-search') setSearchOpen(false, true);
+    else if (action === 'reset-filters') {
+      stopTimelinePlay();
+      filters = { ...DEFAULT_FILTERS };
+      applyFiltersAndRender(true);
+    } else if (action === 'timeline-play') toggleTimelinePlay();
+    else if (action === 'timeline-reset') {
+      stopTimelinePlay();
+      filters = { ...filters, untilMonth: null };
+      setText(timelineCaption, '');
+      applyFiltersAndRender(true);
+    } else if (action === 'copy-link') {
+      void navigator.clipboard?.writeText(window.location.href).catch(() => {});
+      linkCopied = true;
+      renderDetailPanel();
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        linkCopied = false;
+        renderDetailPanel();
+      }, 1_800);
+    } else if (action === 'retry') initializeGlobe();
     else if (action === 'rotation') toggleRotation();
     else if (action === 'borders') toggleLayer('borders');
     else if (action === 'choropleth') {
@@ -752,6 +1161,44 @@ export function mountAtlas(root: HTMLElement): () => void {
       }
     }
   });
+  on(timelineSlider, 'input', () => {
+    stopTimelinePlay();
+    setTimelineIndex(Number(timelineSlider.value), false);
+  });
+  on(searchInput, 'input', renderSearch);
+  on(searchInput, 'keydown', ((event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setSearchOpen(false, true);
+    } else if (event.key === 'ArrowDown' && searchResults.length > 0) {
+      event.preventDefault();
+      searchActiveIndex = (searchActiveIndex + 1) % searchResults.length;
+      syncSearchActive();
+    } else if (event.key === 'ArrowUp' && searchResults.length > 0) {
+      event.preventDefault();
+      searchActiveIndex =
+        (searchActiveIndex - 1 + searchResults.length) % searchResults.length;
+      syncSearchActive();
+    } else if (event.key === 'Enter' && searchActiveIndex >= 0) {
+      const item = searchResults[searchActiveIndex];
+      if (item) {
+        event.preventDefault();
+        chooseSearchResult(item);
+      }
+    }
+  }) as EventListener);
+  on(document, 'keydown', ((event: KeyboardEvent) => {
+    if (
+      event.key !== '/' ||
+      activeDialog !== null ||
+      !atlasIndex ||
+      (event.target instanceof Element &&
+        event.target.closest('input,textarea,select,[contenteditable="true"]'))
+    )
+      return;
+    event.preventDefault();
+    setSearchOpen(true);
+  }) as EventListener);
   on(stage, 'keydown', ((event: KeyboardEvent) => {
     if (activeDialog !== null || status.state !== 'ready' || !renderer) return;
     if (
@@ -763,9 +1210,15 @@ export function mountAtlas(root: HTMLElement): () => void {
       return;
     const key = event.key;
     if (key === 'Escape') {
-      if (tooltip.hidden && selection) {
+      if (searchOpen) {
+        event.preventDefault();
+        setSearchOpen(false, true);
+      } else if (tooltip.hidden && selection) {
         event.preventDefault();
         clearSelection();
+      } else if (drawerOpen) {
+        event.preventDefault();
+        setDrawerOpen(false);
       }
       return;
     }
@@ -861,12 +1314,18 @@ export function mountAtlas(root: HTMLElement): () => void {
   on(root, 'keydown', ((event: KeyboardEvent) => {
     lastTouchFocus = false;
     if (event.key === 'Escape' && activeDialog === null) {
-      if (!tooltip.hidden) {
+      if (searchOpen) {
+        event.preventDefault();
+        setSearchOpen(false, true);
+      } else if (!tooltip.hidden) {
         event.preventDefault();
         hideTooltip();
       } else if (selection) {
         event.preventDefault();
         clearSelection();
+      } else if (drawerOpen) {
+        event.preventDefault();
+        setDrawerOpen(false);
       }
     }
   }) as EventListener);
@@ -912,6 +1371,13 @@ export function mountAtlas(root: HTMLElement): () => void {
     renderer?.setReducedMotion(reducedMotion);
     updateControls();
   }) as EventListener);
+  on(document, 'visibilitychange', () => {
+    if (document.hidden) {
+      stopTimelinePlay();
+      stopTourPlay();
+    }
+  });
+  on(window, 'popstate', () => applyUrlState(window.location.search));
   on(window, 'resize', positionTooltip);
 
   updateStatus(status);
@@ -920,9 +1386,12 @@ export function mountAtlas(root: HTMLElement): () => void {
     (data) => {
       if (disposed || events.signal.aborted) return;
       atlasIndex = buildAtlasIndex(data);
+      filterOptions = extractFilterOptions(atlasIndex);
+      const { start, end } = data.summary.dateRange;
+      timelineMonths = start && end ? buildTimelineMonths(start, end) : [];
       dataError = null;
       renderDatasetUi();
-      pushDataToRenderer();
+      applyUrlState(window.location.search);
       updateStatus(status);
     },
     () => {
@@ -939,6 +1408,9 @@ export function mountAtlas(root: HTMLElement): () => void {
     generation += 1;
     events.abort();
     clearHideTimer();
+    stopTimelinePlay();
+    stopTourPlay(false);
+    window.clearTimeout(copyTimer);
     renderer?.destroy();
     renderer = null;
     if (dialog.open) dialog.close();
