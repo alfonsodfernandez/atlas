@@ -1,13 +1,29 @@
 # Muestras sintéticas
 
-La Fase 2 incorporará un dataset inventado, identificado expresamente como
-sintético, para desarrollar y probar los formatos actuales de Timeline. Antes de
-crear los parsers se investigarán sus variantes Android, iOS y Takeout.
+Las muestras de desarrollo de la Fase 2 se generan de forma reproducible en
+memoria desde
+[`packages/timeline-parser/src/synthetic.ts`](../../packages/timeline-parser/src/synthetic.ts).
+No se versionan JSON crudos ni archivos comprimidos en esta carpeta, por lo que
+no se abre ninguna excepción al control de privacidad (`scripts/check-privacy.ts`).
 
-La muestra cubrirá 2–3 años: base en una ciudad europea, viajes por varias
-ciudades de Europa y a Asia y América, con vuelos, tren y coche. No representa
-el historial de Alfonso ni se obtiene de exportaciones personales.
+La muestra sintética cubre **2,5 años (`2024-01` a `2026-06`)** y los cuatro
+formatos de Google Maps Timeline (`takeout-semantic`, `takeout-records`,
+`android-timeline` e `ios-location-history`), además de un `Settings.json`
+ignorado y registros `wifiScan` sintéticos que el pipeline descarta:
 
-Los fixtures con firmas de datos crudos deberán generarse de forma reproducible
-o contar con una excepción de privacidad concreta y probada. No se excluye esta
-carpeta completa del control de privacidad. Por ahora no hay datos de muestra.
+- Base ficticia en **Madrid** (con una zona de exclusión para casa y trabajo
+  inventados y visitas de ocio repartidas en distintos puntos públicos).
+- Viajes europeos: **Barcelona** (tren), **Lisboa** (coche), **París y
+  Ámsterdam** (vuelo + tren + vuelo), **Roma** (vuelo) y **Londres** (vuelo).
+- Viaje a Asia: **Tokio, Kioto y Osaka** (vuelos `MAD → HND`, `KIX → MAD` y
+  trenes).
+- Viajes a América: **Ciudad de México y Oaxaca** (vuelos y autobús) y **Nueva
+  York** (`MAD → JFK`).
+
+Todos los registros son inequívocamente ficticios y **no representan el
+historial personal de Alfonso**. Para regenerar `public/data/atlas.json` a
+partir de esta muestra ejecuta:
+
+```sh
+npm run ingest -- --synthetic
+```
