@@ -62,19 +62,29 @@ y activar o desactivar las capas de **Vuelos**, **Terrestre**, **Ciudades** y
 **Fronteras**.
 
 La cabecera muestra el resumen (**«9 países · 13 ciudades · 8 viajes»**) junto
-con la etiqueta **«Sintético»**. Desde el índice lateral, el diálogo de resumen
-o pulsando directamente sobre el globo puedes inspeccionar un país o una ciudad:
-el panel lateral (hoja inferior en móvil) muestra días, visitas, periodo,
-ciudades, viajes relacionados y conexiones aéreas o terrestres. Las agrupaciones
-de ciudades se amplían al pulsarlas. El control **Colorear países por días**
+con la etiqueta **«Sintético»**, además de los botones de **Búsqueda**,
+**Explorar** (con indicador numérico de filtros activos) y **Ayuda**. Desde el
+índice lateral, el panel **Explorar** (pestañas **Viajes** y **Filtros**), la
+búsqueda, el diálogo de resumen o pulsando directamente sobre el globo puedes
+inspeccionar un país, una ciudad o un viaje: el panel lateral (hoja inferior en
+móvil) muestra días, visitas, periodo, ciudades, viajes relacionados, conexiones
+aéreas o terrestres, **Recorrido de cámara** entre paradas en los viajes y la
+acción **Copiar enlace** para compartir URLs con estado. Las agrupaciones de
+ciudades se amplían al pulsarlas. El control **Colorear países por días**
 activa o desactiva la escala coroplética de terracota.
 
+La barra de **línea de tiempo** inferior permite filtrar de forma acumulativa
+mes a mes o reproducir la evolución del historial sintético, mostrando el viaje
+activo en cada etapa. En el panel **Explorar → Filtros** puedes combinar año,
+continente, modo de transporte y tipo de lugar (base o destinos).
+
 Puedes enfocar el globo con Tab: las flechas mueven la cámara, `+` y `−` controlan
-el zoom, `V` vuelos, `G` terrestre, `C` ciudades, `F` fronteras, `T` inclinación,
-`Espacio` rotación, `Esc` cierra el detalle y `Home` recupera la vista inicial.
-La rotación lenta se detiene al interactuar y respeta `prefers-reduced-motion`.
-Desde **Ayuda** se accede a las instrucciones, la privacidad y la **Vista
-accesible**, que lista los 9 países y 13 ciudades incluso sin WebGL.
+el zoom, `/` abre la búsqueda sin acentos, `V` vuelos, `G` terrestre, `C`
+ciudades, `F` fronteras, `T` inclinación, `Espacio` rotación, `Esc` cierra el
+panel/diálogo/búsqueda y `Home` recupera la vista inicial. La rotación lenta se
+detiene al interactuar y respeta `prefers-reduced-motion`. Desde **Ayuda** se
+accede a las instrucciones, la privacidad y la **Vista accesible**, que lista
+los 9 países y 13 ciudades incluso sin WebGL.
 
 La primera vista carga dos recursos locales de 1024 × 512 píxeles derivados de
 Natural Earth 1:110m: tierra SDF (`atlas-map.png`, 14.232 bytes) e IDs canónicos
@@ -105,10 +115,10 @@ mientras está activa la rotación. La animación se pausa cuando el visor no es
 visible y se respetan las preferencias de movimiento reducido. Los controles y
 paneles usan el DOM nativo.
 
-La primera vista estima **53.818 bytes** de descarga inicial (JS, CSS y
-`data/atlas.json` con gzip más los dos mapas base; 65.045 bytes de JS bruto y
-23.931 bytes con gzip). `npm run build` comprueba los límites de 64 KiB de
-JavaScript bruto, 24 KiB de JavaScript con gzip, 56 KiB de carga inicial y
+La primera vista estima **61.546 bytes** de descarga inicial (JS, CSS y
+`data/atlas.json` con gzip más los dos mapas base; 88.065 bytes de JS bruto y
+30.661 bytes con gzip). `npm run build` comprueba los límites de 96 KiB de
+JavaScript bruto, 32 KiB de JavaScript con gzip, 68 KiB de carga inicial y
 64 KiB para el detalle diferido. [Mediciones y método](docs/performance/).
 
 ## Privacidad
@@ -147,8 +157,9 @@ El contrato previsto para la Fase 2 es publicar únicamente
 ## Cargar tus datos
 
 La CLI offline de la **Fase 2** ya está operativa en local y el visor de la
-**Fase 3** renderiza `public/data/atlas.json` (actualmente sintético). El
-formulario local en navegador llegará en la Fase 5.
+**Fase 4** renderiza `public/data/atlas.json` (actualmente sintético) con
+línea de tiempo, viajes, filtros, búsqueda y enlaces con estado. El formulario
+local en navegador llegará en la Fase 5.
 
 1. Consulta los formatos actuales y sus fuentes en
    [docs/formatos-timeline.md](docs/formatos-timeline.md) y guarda tu JSON o ZIP
@@ -168,7 +179,7 @@ npm run ingest -- data/raw/Timeline.json   # procesa un fichero, carpeta o ZIP l
 ## Estructura
 
 ```text
-apps/web/                 Interfaz TypeScript/CSS y motor WebGL propio
+apps/web/                 Interfaz TypeScript/CSS, filtros, paneles y motor WebGL propio
 packages/timeline-parser/ Parsers isomórficos, ZIP, Zod, saneado y muestras sintéticas
 packages/geo/             Geocodificación offline y datasets fijados en data/
 scripts/                  Calidad, mapas, datos geo, CLI ingest y mediciones
@@ -233,7 +244,8 @@ Nginx. Publica únicamente el build estático.
 
 ## Próximo hito
 
-Tras integrar la Fase 3, la **Fase 4** incorporará línea de tiempo interactiva
-con reproducción, lista de viajes con tours de cámara, filtros por año,
-continente y transporte, búsqueda y enlaces directos por país o viaje. Explorar
-el globo actual utiliza únicamente datos sintéticos.
+Tras completar la Fase 4, la **Fase 5** permitirá arrastrar y soltar JSON/ZIP de
+Timeline en el navegador para procesarlos localmente en un Web Worker, revisar
+exclusiones y el informe de privacidad, y descargar únicamente el `atlas.json`
+saneado sin subir datos a ningún servidor. Explorar el globo actual utiliza
+únicamente datos sintéticos.

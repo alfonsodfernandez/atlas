@@ -1,15 +1,17 @@
 # ATLAS — hoja de ruta
 
-El hito activo es la **Fase 3 — Visualización de datos**: el globo WebGL 2
-nativo renderiza el dataset **sintético** saneado `public/data/atlas.json`
-(9 países, 13 ciudades, 8 viajes, 12 vuelos y 9 trayectos terrestres) con
-coropleta por días, marcadores con clustering, arcos de vuelo, trazos terrestres,
-panel de detalle de país/ciudad y lista accesible. Todos los datos visibles
-siguen etiquetados como `Sintético`.
+El hito activo es la **Fase 4 — Tiempo y viajes**: el globo WebGL 2 nativo
+renderiza el dataset **sintético** saneado `public/data/atlas.json` (9 países,
+13 ciudades, 8 viajes, 12 vuelos y 9 trayectos terrestres) con coropleta por
+días, marcadores con clustering, arcos de vuelo separados en ida y vuelta,
+trazos terrestres, línea de tiempo acumulativa con reproducción, panel
+**Explorar** (viajes con tours de cámara y filtros por año, continente,
+transporte y tipo de lugar), búsqueda sin acentos (`/`), URLs con estado y lista
+accesible. Todos los datos visibles siguen etiquetados como `Sintético`.
 
 Se mantiene el avance por fases y un proyecto funcional en cada hito. No se
 solicitan ni utilizan datos reales para desarrollar. El siguiente hito es la
-Fase 4 (línea de tiempo, filtros, búsqueda y enlaces por estado).
+Fase 5 (carga local en navegador).
 
 ## Fase 0 — Andamiaje
 
@@ -291,7 +293,10 @@ hasta la Fase 3.
 
 ## Fase 3 — Visualización de datos
 
-Rama: `fase-3-visualizacion`.
+Rama: `fase-3-visualizacion`. Integrada mediante
+[PR #13](https://github.com/alfonsodfernandez/atlas/pull/13) (`b5699a9`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/52741914614),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/52742265904)).
 
 - [x] Colorear países según días visitados (rampa logarítmica en terracota sobre
       la LUT GPU `256×1`, con leyenda e interruptor).
@@ -311,14 +316,21 @@ lugares se pueden explorar en el globo y en una alternativa accesible de lista.
 
 ## Fase 4 — Tiempo y viajes
 
-Rama prevista: `fase-4-tiempo-viajes`.
+Rama: `fase-4-tiempo-viajes`.
 
-- [ ] Línea de tiempo y reproducción que actualizan las capas y siguen los viajes.
-- [ ] Lista de viajes con tarjetas y tours de cámara entre sus paradas.
-- [ ] Filtros por año, continente, transporte y tipo de lugar.
-- [ ] Búsqueda de países y ciudades visitados.
-- [ ] URLs con estado por país y viaje.
-- [ ] E2E del efecto de la línea de tiempo y los filtros.
+- [x] Línea de tiempo acumulativa y reproducción mensual (`650 ms`) que
+      actualizan países, ciudades y rutas y muestran el viaje activo.
+- [x] Lista de viajes en el panel **Explorar** con tarjetas y recorridos de
+      cámara guiados entre sus paradas (`←`, reproducir/pausar, `→` y selección
+      directa).
+- [x] Filtros combinables por año, continente, modo de transporte y tipo de
+      lugar (base o destinos), con contador en la cabecera y reinicio.
+- [x] Búsqueda sin acentos de países, ciudades y viajes visitados (atajo `/`,
+      navegación por teclado y enfoque automático de cámara).
+- [x] URLs con estado sincronizadas (`history.replaceState` / `popstate`) por
+      país, ciudad, viaje, filtros y mes, más acción **Copiar enlace**.
+- [x] E2E del efecto acumulativo de la línea de tiempo, los filtros, tours de
+      viaje, búsqueda sin acentos y URLs con estado (escritorio y móvil).
 
 **Criterio de cierre:** filtros, búsqueda, reproducción y enlaces directos muestran
 una selección coherente en el globo y los paneles.
@@ -398,20 +410,22 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
   logarítmica cálida en terracota. Se conserva la atribución de Natural Earth y
   se añade la de GeoNames (CC BY 4.0).
 - **Presentación actual:** el globo ocupa la escena principal con 1 a 3 pasadas
-  WebGL 2 por fotograma (tierra con `depthMask`, cintas de vuelos/trayectos y
-  marcadores con clustering). La cabecera resume los totales, el panel lateral
-  (hoja inferior en móvil) muestra país/ciudad y la **Vista accesible** permite
-  recorrer los 9 países y 13 ciudades incluso sin WebGL. La rotación respeta
-  las preferencias de movimiento y se detiene al interactuar.
-- **Presupuestos y medidas:** hasta 64 KiB de JS bruto, 24 KiB de JS con gzip y
-  56 KiB de estimación inicial JS/CSS/`data/atlas.json` con gzip más los mapas
-  base; el detalle tiene un límite separado de 64 KiB. La Fase 3 registra
-  65.045 B de JS bruto (23.931 B gzip), 20.529 B / 3.022 B gzip de
-  `atlas.json`, y estima 53.818 B de carga inicial.
+  WebGL 2 por fotograma (tierra con `depthMask`, cintas de vuelos/trayectos con
+  separación de ida/vuelta y marcadores con clustering). La cabecera resume los
+  totales y ofrece búsqueda (`/`), panel **Explorar** (viajes con tours y
+  filtros combinables) y ayuda; la barra inferior ofrece línea de tiempo
+  acumulativa con reproducción mensual; el panel lateral (hoja inferior en
+  móvil) muestra país/ciudad/viaje con **Copiar enlace**, y la **Vista
+  accesible** permite recorrer los 9 países y 13 ciudades incluso sin WebGL. La
+  rotación respeta las preferencias de movimiento y se detiene al interactuar.
+- **Presupuestos y medidas:** hasta 96 KiB de JS bruto, 32 KiB de JS con gzip y
+  68 KiB de estimación inicial JS/CSS/`data/atlas.json` con gzip más los mapas
+  base; el detalle tiene un límite separado de 64 KiB. La Fase 4 registra
+  88.065 B de JS bruto (30.661 B gzip), 28.389 B / 5.744 B gzip de CSS,
+  20.529 B / 3.022 B gzip de `atlas.json`, y estima 61.546 B de carga inicial.
   [Comparación](docs/performance/README.md).
-- **Fases:** las Fases 0, 1 (Oleadas 1–3), 2 y 3 están completadas (con datos
-  sintéticos). El siguiente hito es la Fase 4 (línea de tiempo, filtros,
-  búsqueda y URLs con estado).
+- **Fases:** las Fases 0, 1 (Oleadas 1–3), 2, 3 y 4 están completadas (con datos
+  sintéticos). El siguiente hito es la Fase 5 (carga local en navegador).
 - **Privacidad:** se mantienen el `.gitignore`, el hook del índice y el control
   de CI sin ninguna excepción nueva. Los parsers y el saneado de Fase 2
   descartan `wifiScan`, aplican zonas de exclusión y bloquean fugas antes de
@@ -421,14 +435,57 @@ dispositivos objetivo; registrar resultados medidos y sus límites.
 - **Datos de desarrollo:** `public/data/atlas.json` (20.529 B) contiene un
   historial sintético inventado generado desde TypeScript; no es el historial de
   Alfonso.
-- **Hosting:** GitHub Pages publicó la revisión de la Fase 2 (`bb267f5`) y se
-  verificó su carga en vivo (`atlas.json` y mapas base). Cada publicación usa la
-  revisión actual de `main` con CI correcta.
+- **Hosting:** GitHub Pages publicó la revisión de la Fase 3 (`b5699a9`,
+  [CI `52741914614`](https://github.com/alfonsodfernandez/atlas/actions/runs/52741914614),
+  [Pages `52742265904`](https://github.com/alfonsodfernandez/atlas/actions/runs/52742265904))
+  y se verificó su carga en vivo (`HTTP 200`, `atlas.json` sintético y CSP).
+  Cada publicación usa la revisión actual de `main` con CI correcta.
 - **Git:** ramas por fase, commits convencionales y merge con comprobaciones
   verdes. Nunca `push --force` a `main`.
 - **Pendiente de Alfonso, más adelante:** exportar su historial en su propio
   equipo y decidir zonas de exclusión y lugares públicos. Ninguno de esos datos
   es necesario para desarrollar el visor.
+
+## Validación de la Fase 4
+
+- `apps/web/src/data/filters.ts` implementa funciones puras para meses
+  acumulativos de la línea de tiempo, opciones/conexiones de viaje, filtrado
+  combinado (año, continente, transporte, tipo de lugar y mes), búsqueda
+  normalizada sin acentos y lectura/serialización de URLs con estado
+  (`parseUrlState` / `serializeUrlState`).
+- `apps/web/src/ui/panels.ts` modulariza el render HTML de los paneles de
+  detalle (país, ciudad y viaje con controles de recorrido y **Copiar enlace**),
+  tarjetas de viaje, filtros y resultados de búsqueda sin incorporar Zod en el
+  bundle web.
+- `apps/web/src/globe/layers.ts` añade selección de tipo `trip`, resaltado de
+  la parada activa en tours de cámara, altura de arco contenida y separación
+  vertical determinista para vuelos de ida y vuelta.
+- `apps/web/src/app.ts` y `apps/web/src/styles.css` integran la barra de línea
+  de tiempo con reproducción (`650 ms`), panel **Explorar** (hoja inferior en
+  móvil con cierre automático al abrir el detalle de un viaje), búsqueda con
+  atajo `/` y sincronización bidireccional de URLs (`history.replaceState` /
+  `popstate`), con limpieza explícita de temporizadores.
+- Los cuatro presupuestos de Fase 4 permanecen verdes
+  ([informe de compilación](docs/performance/fase-4-bundle.json)):
+  - JS bruto: **88.065 / 98.304 B** (10.239 B de margen).
+  - JS gzip: **30.661 / 32.768 B** (2.107 B de margen).
+  - Carga inicial estimada (JS + CSS + `atlas.json` gzip + mapas base):
+    **61.546 / 69.632 B** (8.086 B de margen).
+  - Mapas de detalle diferidos (1:50m): **61.142 / 65.536 B** (sin precarga).
+- Arranque frío en Chromium + SwiftShader (1280 × 850, densidad 1, movimiento
+  reducido, servidor local): **380 ms** hasta globo preparado, 2 tareas largas
+  (246 ms), 5 subrecursos y **159.102 B** decodificados
+  ([muestra](docs/performance/fase-4-runtime.json)). No mide FPS en hardware
+  físico.
+- 6 capturas WebGL reales revisadas (escritorio general, línea de tiempo en
+  `2024-06`, viajes con tour de `Tokyo - Osaka`, búsqueda `japon` con filtros,
+  móvil general y cajón móvil de filtros); vistas generales actualizadas en
+  `docs/images/globo-atlas.png` y `docs/images/globo-atlas-movil.png`.
+- Pruebas locales: **120/120 pruebas Vitest** (12 archivos, incluidos 6 tests de
+  filtros y 5 de capas) y **30/30 pruebas E2E Playwright** (15 escritorio +
+  15 móvil), verificando línea de tiempo acumulativa y reproducción, filtros por
+  año/continente/transporte/tipo, viajes con recorrido, búsqueda sin acentos y
+  enlaces con estado.
 
 ## Validación de la Fase 3
 

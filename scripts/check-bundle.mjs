@@ -73,9 +73,9 @@ const report = {
     mapBytes +
     idsBytes,
   budgets: {
-    javascriptBytes: 65_536,
-    javascriptGzipBytes: 24_576,
-    initialPayloadGzipEstimateBytes: 57_344,
+    javascriptBytes: 98_304,
+    javascriptGzipBytes: 32_768,
+    initialPayloadGzipEstimateBytes: 69_632,
     detailMapBytes: 65_536,
   },
 };

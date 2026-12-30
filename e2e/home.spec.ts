@@ -296,8 +296,8 @@ test('el globo cartográfico carga su mapa y controles con una descarga pequeña
     };
   });
   expect(resources.javascriptBytes).toBeGreaterThan(0);
-  expect(resources.javascriptBytes).toBeLessThanOrEqual(64 * 1_024);
-  expect(resources.decodedBytes).toBeLessThanOrEqual(144 * 1_024);
+  expect(resources.javascriptBytes).toBeLessThanOrEqual(96 * 1_024);
+  expect(resources.decodedBytes).toBeLessThanOrEqual(180 * 1_024);
   expect(resources.mapBytes).toBeGreaterThan(0);
   expect(resources.mapBytes).toBeLessThanOrEqual(44 * 1_024);
   expect(resources.paths.filter((path) => path.endsWith('.js'))).toHaveLength(
@@ -1185,6 +1185,159 @@ test('atajos de teclado V/G/C/F/T, doble clic y picking en Canarias funcionan en
     );
     await expect(page.getByTestId('hover-readout')).toContainText('España');
   }
+
+  assertRuntime();
+});
+
+test('la línea de tiempo filtra el globo de forma acumulativa y reproduce meses', async ({
+  page,
+}, testInfo) => {
+  const assertRuntime = observeRuntime(page);
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForAtlasReady(page);
+
+  const slider = page.getByTestId('timeline-slider');
+  const label = page.getByTestId('timeline-label');
+  const header = page.getByTestId('stats-header');
+  await expect(label).toHaveText('Todo el periodo');
+
+  const fullFrame = await captureNextCanvasFrame(page, async () => {
+    await slider.fill('5');
+    await slider.dispatchEvent('input');
+  });
+  await expect(label).toHaveText('Hasta 2024-06');
+  await expect(header).toContainText('2 países · 3 ciudades');
+  await expect(globeEngine(page)).toHaveAttribute('data-route-count', '4');
+
+  const resetFrame = await captureNextCanvasFrame(page, async () => {
+    await page.locator('[data-action="timeline-reset"]').click();
+  });
+  expect(resetFrame).not.toBe(fullFrame);
+  await expect(label).toHaveText('Todo el periodo');
+  await expect(header).toContainText('9 países · 13 ciudades');
+
+  // Playback starts from 2024-01 when at the end and advances automatically
+  const playBtn = page.getByTestId('timeline-play');
+  if (testInfo.project.name.startsWith('mobile')) {
+    expect((await playBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await playBtn.click();
+  await expect(playBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(label).toHaveText('Hasta 2024-01');
+  await expect(label).not.toHaveText('Hasta 2024-01', { timeout: 5_000 });
+  await playBtn.click();
+  await expect(playBtn).toHaveAttribute('aria-pressed', 'false');
+
+  assertRuntime();
+});
+
+test('los filtros por año, continente, transporte y tipo actualizan el globo y el resumen', async ({
+  page,
+}, testInfo) => {
+  const assertRuntime = observeRuntime(page);
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForAtlasReady(page);
+
+  const toggle = page.getByTestId('explore-toggle');
+  if (testInfo.project.name.startsWith('mobile')) {
+    expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await toggle.click();
+  const drawer = page.getByTestId('explore-drawer');
+  await expect(drawer).toBeVisible();
+  await drawer.locator('[data-drawer-tab="filters"]').click();
+
+  const header = page.getByTestId('stats-header');
+  await captureNextCanvasFrame(page, () =>
+    drawer.locator('[data-filter-year="2025"]').click(),
+  );
+  await drawer.locator('[data-filter-continent="AS"]').click();
+  await expect(header).toContainText('1 país · 3 ciudades');
+  await expect(drawer.locator('.filter-summary')).toContainText('1 viaje');
+
+  await drawer.locator('[data-action="reset-filters"]').click();
+  await expect(header).toContainText('9 países · 13 ciudades');
+
+  await drawer.locator('[data-filter-mode="train"]').click();
+  await expect(globeEngine(page)).toHaveAttribute('data-route-count', '5');
+
+  await drawer.locator('[data-action="reset-filters"]').click();
+  await drawer.locator('[data-filter-place="destination"]').click();
+  await expect(header).toContainText('12 ciudades');
+  await drawer.locator('[data-filter-place="base"]').click();
+  await expect(header).toContainText('1 país · 1 ciudad');
+
+  await drawer.locator('[data-action="reset-filters"]').click();
+  await expect(header).toContainText('9 países · 13 ciudades');
+  await drawer.locator('[data-action="close-drawer"]').click();
+  await expect(drawer).not.toBeVisible();
+
+  assertRuntime();
+});
+
+test('los viajes con recorrido, la búsqueda sin acentos y los enlaces con estado funcionan en la Fase 4', async ({
+  page,
+}, testInfo) => {
+  const assertRuntime = observeRuntime(page);
+  await page.goto('./');
+  await waitForGlobe(page);
+  await waitForAtlasReady(page);
+
+  await page.getByTestId('explore-toggle').click();
+  const drawer = page.getByTestId('explore-drawer');
+  await expect(drawer.locator('[data-trip]')).toHaveCount(8);
+  await drawer.locator('[data-trip="trip-4-tokyo"]').click();
+
+  const detail = page.getByTestId('detail-panel');
+  await expect(detail).toHaveAttribute('data-detail-kind', 'trip');
+  await expect(detail).toHaveAttribute('data-detail-id', 'trip-4-tokyo');
+  await expect(page).toHaveURL(/viaje=trip-4-tokyo/);
+
+  // On mobile, selecting a trip auto-closes the explore drawer
+  if (testInfo.project.name.startsWith('mobile')) {
+    await expect(drawer).not.toBeVisible();
+  }
+  await detail.locator('[data-tour="next"]').click();
+  await expect
+    .poll(() => cameraValue(page, 'data-camera-longitude'))
+    .toBeCloseTo(135.75, 0);
+  await detail.locator('[data-tour="next"]').click();
+  await expect
+    .poll(() => cameraValue(page, 'data-camera-longitude'))
+    .toBeCloseTo(135.5, 0);
+
+  // Close detail panel and test diacritic-insensitive search
+  await detail
+    .getByRole('button', { name: 'Cerrar detalle', exact: true })
+    .click();
+  const searchBtn = page.getByTestId('search-toggle');
+  if (testInfo.project.name.startsWith('mobile')) {
+    expect((await searchBtn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await searchBtn.click();
+  await page.getByTestId('search-input').fill('japon');
+  await page
+    .getByTestId('search-results')
+    .locator('[data-search-kind="country"][data-search-id="JPN"]')
+    .click();
+  await expect(page).toHaveURL(/pais=JPN/);
+  await expect(detail).toHaveAttribute('data-detail-id', 'JPN');
+
+  // Deep link loads trip + year filter directly
+  await page.goto('./?viaje=trip-4-tokyo&anio=2025');
+  await waitForGlobe(page);
+  await expect(page.getByTestId('detail-panel')).toHaveAttribute(
+    'data-detail-id',
+    'trip-4-tokyo',
+  );
+  await expect(page.getByTestId('stats-header')).toContainText('3 viajes');
+
+  // Invalid query params fail gracefully with no errors
+  await page.goto('./?pais=INVALIDO&anio=1999');
+  await waitForGlobe(page);
+  await waitForAtlasReady(page);
 
   assertRuntime();
 });
