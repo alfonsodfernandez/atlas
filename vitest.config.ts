@@ -10,7 +10,7 @@ export default defineConfig({
           include: [
             'scripts/**/*.test.ts',
             'packages/**/*.test.ts',
-            'apps/web/src/globe/**/*.test.ts',
+            'apps/web/src/**/*.test.ts',
           ],
         },
       },

@@ -16,6 +16,10 @@ const mapVersion = mapHash('atlas-map.png');
 const idsVersion = mapHash('atlas-ids.png');
 const detailVersion = mapHash('atlas-map-detail.png');
 const detailIdsVersion = mapHash('atlas-ids-detail.png');
+const dataVersion = createHash('sha256')
+  .update(readFileSync(resolve(publicDir, 'data', 'atlas.json')))
+  .digest('hex')
+  .slice(0, 8);
 
 const cspContent =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; connect-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
@@ -110,7 +114,8 @@ function atlasBuildPlugin(): Plugin {
     transformIndexHtml(html, ctx) {
       let result = html
         .replace('maps/atlas-map.png"', `maps/atlas-map.png?v=${mapVersion}"`)
-        .replace('maps/atlas-ids.png"', `maps/atlas-ids.png?v=${idsVersion}"`);
+        .replace('maps/atlas-ids.png"', `maps/atlas-ids.png?v=${idsVersion}"`)
+        .replace('data/atlas.json"', `data/atlas.json?v=${dataVersion}"`);
       if (ctx.bundle) {
         result = result.replace(
           '</head>',
@@ -149,6 +154,7 @@ export default defineConfig({
     __ATLAS_IDS_V__: JSON.stringify(idsVersion),
     __ATLAS_DETAIL_V__: JSON.stringify(detailVersion),
     __ATLAS_DETAIL_IDS_V__: JSON.stringify(detailIdsVersion),
+    __ATLAS_DATA_V__: JSON.stringify(dataVersion),
   },
   plugins: [atlasBuildPlugin()],
   build: {
