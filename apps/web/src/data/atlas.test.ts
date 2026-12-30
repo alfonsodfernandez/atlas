@@ -60,6 +60,13 @@ describe('atlas.ts (carga, validación e índices)', () => {
     expect(index.citiesByAdm0.get('JPN')).toHaveLength(3);
     expect(index.tripsByAdm0.get('JPN')).toHaveLength(1);
     expect(index.flightsByAdm0.get('JPN')).toHaveLength(2);
+    expect(index.flightsByCityId.get('jp-tokyo')?.map((f) => f.id)).toEqual([
+      'fl-3',
+    ]);
+    expect(index.flightsByCityId.get('jp-osaka')?.map((f) => f.id)).toEqual([
+      'fl-4',
+    ]);
+    expect(index.flightsByCityId.get('es-madrid')).toHaveLength(12);
     expect(index.groundByCityId.get('jp-kyoto')).toHaveLength(2);
 
     const antimeridianFocus = computeCountryFocus([

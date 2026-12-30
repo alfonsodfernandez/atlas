@@ -196,6 +196,46 @@ export function computeCountryFocus(
   };
 }
 
+const EARTH_RADIUS_KM = 6371;
+
+function distanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const dLat = (lat2 - lat1) * DEG;
+  const dLng = (lng2 - lng1) * DEG;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function resolveCityId(
+  cityId: string | null | undefined,
+  adm0: string | null | undefined,
+  lat: number,
+  lng: number,
+  citiesById: Map<string, CitySummary>,
+  citiesByAdm0: Map<string, CitySummary[]>,
+): string | null {
+  if (cityId && citiesById.has(cityId)) return cityId;
+  if (!adm0) return null;
+  const candidates = citiesByAdm0.get(adm0);
+  if (!candidates || candidates.length === 0) return null;
+  let best: CitySummary | null = null;
+  let bestKm = 55;
+  for (const c of candidates) {
+    const km = distanceKm(lat, lng, c.lat, c.lng);
+    if (km <= bestKm) {
+      bestKm = km;
+      best = c;
+    }
+  }
+  return best?.id ?? null;
+}
+
 function pushUnique<T extends { id: string }>(
   map: Map<string, T[]>,
   key: string | null | undefined,
@@ -246,8 +286,24 @@ export function buildAtlasIndex(data: AtlasData): AtlasIndex {
   for (const flight of data.flights) {
     pushUnique(flightsByAdm0, flight.fromAdm0, flight);
     pushUnique(flightsByAdm0, flight.toAdm0, flight);
-    pushUnique(flightsByCityId, flight.fromCityId, flight);
-    pushUnique(flightsByCityId, flight.toCityId, flight);
+    const fromId = resolveCityId(
+      flight.fromCityId,
+      flight.fromAdm0,
+      flight.fromLat,
+      flight.fromLng,
+      citiesById,
+      citiesByAdm0,
+    );
+    const toId = resolveCityId(
+      flight.toCityId,
+      flight.toAdm0,
+      flight.toLat,
+      flight.toLng,
+      citiesById,
+      citiesByAdm0,
+    );
+    pushUnique(flightsByCityId, fromId, flight);
+    pushUnique(flightsByCityId, toId, flight);
   }
   for (const leg of data.groundLegs) {
     pushUnique(groundByAdm0, leg.fromAdm0, leg);
