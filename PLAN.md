@@ -251,7 +251,10 @@ capturas revisadas en escritorio/móvil/zoom y CI/publicación verificadas.
 
 ## Fase 2 — Datos
 
-Rama: `fase-2-datos`.
+Rama: `fase-2-datos`. Integrada mediante
+[PR #12](https://github.com/alfonsodfernandez/atlas/pull/12) (`bb267f5`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/52736581569),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/52736903276)).
 
 - [x] Investigar documentación y ejemplos actuales de las exportaciones de
       Timeline; guardar fuentes y fecha de consulta antes de programar parsers
