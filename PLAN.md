@@ -291,7 +291,10 @@ hasta la Fase 3.
 
 ## Fase 3 — Visualización de datos
 
-Rama: `fase-3-visualizacion`.
+Rama: `fase-3-visualizacion`. Integrada mediante
+[PR #13](https://github.com/alfonsodfernandez/atlas/pull/13) (`b5699a9`,
+[CI](https://github.com/alfonsodfernandez/atlas/actions/runs/52741914614),
+[Pages](https://github.com/alfonsodfernandez/atlas/actions/runs/52742265904)).
 
 - [x] Colorear países según días visitados (rampa logarítmica en terracota sobre
       la LUT GPU `256×1`, con leyenda e interruptor).
