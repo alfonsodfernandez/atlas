@@ -2,13 +2,16 @@
 
 ## Alcance y decisión vigente
 
-El hito vigente es la **Fase 3 — Visualización de datos**: el globo WebGL 2
-propio en TypeScript/CSS nativos muestra únicamente `public/data/atlas.json`
-sintético (`synthetic: true`: 9 países, 13 ciudades, 8 viajes, 12 vuelos y
-9 trayectos terrestres) con coropleta por días, marcadores con clustering, arcos
-de vuelo, trazos terrestres, panel de detalle y lista accesible. Mantén la
-etiqueta `Sintético` y el aviso junto a sus cifras y paneles; nunca lo
-presentes como el historial de Alfonso.
+El hito vigente es la **Fase 4 — Tiempo y viajes**: el globo WebGL 2 propio en
+TypeScript/CSS nativos muestra únicamente `public/data/atlas.json` sintético
+(`synthetic: true`: 9 países, 13 ciudades, 8 viajes, 12 vuelos y 9 trayectos
+terrestres) con coropleta por días, marcadores con clustering, arcos de vuelo
+separados en ida y vuelta, trazos terrestres, línea de tiempo acumulativa con
+reproducción, panel **Explorar** (viajes con tours de cámara y filtros por año,
+continente, transporte y tipo de lugar), búsqueda sin acentos (`/`), URLs con
+estado, panel de detalle y lista accesible. Mantén la etiqueta `Sintético` y el
+aviso junto a sus cifras y paneles; nunca lo presentes como el historial de
+Alfonso.
 
 Mantén separados los datos sintéticos de desarrollo y los futuros datos
 personales agregados que el usuario genere en local.
@@ -45,6 +48,10 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 - `apps/web/src/globe/`: matemáticas, geometría, shaders, cámara (`camera.ts`),
   texturas/LUT (`textures.ts`), entrada (`input.ts`) y orquestador GPU
   (`GlobeRenderer.ts`).
+- `apps/web/src/data/`: validación ligera `atlas.ts` (sin Zod) y motor puro de
+  filtros, línea de tiempo, búsqueda sin acentos y estado URL (`filters.ts`).
+- `apps/web/src/ui/`: plantillas y helpers DOM puros para paneles de detalle,
+  viajes, filtros y resultados de búsqueda (`panels.ts`).
 - `packages/timeline-parser/`: lógica isomórfica (sin APIs de Node) para
   parsers de los 4 formatos, ZIP con `DecompressionStream`, Zod v4, saneado y
   generador sintético (`src/synthetic.ts`).
@@ -65,8 +72,8 @@ El visor nativo no utiliza claves de mapas ni requiere `.env.local`.
 - Dibuja al cambiar la escena. La rotación puede programar frames mientras está
   activa; suspéndelos si el documento o el visor dejan de estar visibles.
 - Respeta movimiento reducido y los límites de resolución del renderizador.
-- Respeta los presupuestos de `scripts/check-bundle.mjs`: 64 KiB de JS bruto,
-  24 KiB de JS con gzip, 56 KiB de estimación inicial JS/CSS/`data/atlas.json`
+- Respeta los presupuestos de `scripts/check-bundle.mjs`: 96 KiB de JS bruto,
+  32 KiB de JS con gzip, 68 KiB de estimación inicial JS/CSS/`data/atlas.json`
   con gzip más los mapas base y 64 KiB adicionales para los mapas de detalle.
   Registra los pesos reales de la revisión. Separa la descarga inicial de las
   capas de detalle; un recurso de zoom diferido no debe contarse como una
@@ -134,9 +141,9 @@ resultado real del workflow y la web antes de afirmar que se ha publicado. Los
   resultado.
 - El globo usa **1 a 3 pasadas WebGL 2** por fotograma (tierra con `depthMask`,
   cintas de vuelos/trayectos y marcadores con clustering). Mantén los atajos
-  `V` (vuelos), `G` (terrestre), `C` (ciudades), `F` (fronteras), `T`
-  (inclinación), `Espacio`, `Esc` e `Inicio`. No importes `zod` en `apps/web`:
-  usa la guarda ligera `parseAtlasData`.
+  `/` (búsqueda), `V` (vuelos), `G` (terrestre), `C` (ciudades), `F`
+  (fronteras), `T` (inclinación), `Espacio`, `Esc` e `Inicio`. No importes
+  `zod` en `apps/web`: usa la guarda ligera `parseAtlasData`.
 - Al compactar GLSL en `apps/web/vite.config.ts` (`glslIds`), verifica siempre
   que no haya colisiones entre shaders ni se renombren uniforms (`uMvp`, `uEye`,
   etc.) o `.rgb`.
