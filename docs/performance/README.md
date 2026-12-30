@@ -1,5 +1,40 @@
 # Rendimiento de ATLAS
 
+## Tiempo, viajes, filtros y búsqueda (Fase 4)
+
+La medición del 30 de diciembre de 2026 corresponde a la rama
+`fase-4-tiempo-viajes` sobre `b5699a9` (Fase 3). Se añaden la línea de tiempo
+acumulativa con reproducción, el panel **Explorar** (lista de viajes con tours
+de cámara entre paradas y filtros por año, continente, transporte y tipo de
+lugar), búsqueda sin acentos con atajo `/`, URLs con estado y separación visual
+de vuelos de ida y vuelta, manteniendo intactos el dataset sintético, la carga
+en 5 subrecursos y los mapas de detalle 1:50m diferidos.
+
+| Medida                              | Fase 3 (`b5699a9`) |         Fase 4 |
+| ----------------------------------- | -----------------: | -------------: |
+| Descarga inicial estimada, bytes    |             53.818 |         61.546 |
+| Subrecursos decodificados, bytes    |            128.929 |        159.102 |
+| Subrecursos solicitados             |                  5 |              5 |
+| JavaScript de build, bytes          |             65.045 |         88.065 |
+| JavaScript de build con gzip, bytes |             23.931 |         30.661 |
+| CSS con gzip, bytes                 |              4.746 |          5.744 |
+| `data/atlas.json` (bruto / gzip), B |     20.529 / 3.022 | 20.529 / 3.022 |
+| Mapas iniciales (tierra + IDs), B   |             22.119 |         22.119 |
+| Mapas diferidos (tierra + IDs), B   |             61.142 |         61.142 |
+| Muestra fría primer dibujo, ms      |                492 |            380 |
+
+La estimación inicial suma JavaScript, CSS y `data/atlas.json` con gzip más los
+dos mapas base (excluye HTML y cabeceras). Los cuatro presupuestos de Fase 4
+permanecen verdes (`JS bruto 88.065 / 98.304`, `JS gzip 30.661 / 32.768`,
+`carga inicial 61.546 / 69.632` y `detalle combinado 61.142 / 65.536`).
+[Informe de compilación](fase-4-bundle.json).
+
+La muestra de arranque es una única ejecución fría con Chromium + SwiftShader,
+servidor local, 1280 × 850 a densidad 1 y movimiento reducido (2 tareas largas,
+246 ms acumulados, 5 subrecursos y 159.102 bytes decodificados). No mide FPS en
+hardware físico ni garantiza tiempos inferiores a los de una muestra anterior.
+[Muestra registrada](fase-4-runtime.json).
+
 ## Visualización de datos sintéticos (Fase 3)
 
 La medición del 30 de diciembre de 2026 corresponde a la rama

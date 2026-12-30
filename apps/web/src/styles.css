@@ -1376,6 +1376,13 @@ svg.i {
 }
 .filter-reset {
   margin-top: 4px;
+  border-bottom: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.filter-reset:hover:not(:disabled) {
+  text-decoration-color: var(--accent);
 }
 
 .detail-actions-row {
@@ -1388,11 +1395,13 @@ svg.i {
   min-height: 28px;
   padding: 0 2px;
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: transparent;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
 }
 .copy-link svg {
   width: 13px;
@@ -1400,7 +1409,7 @@ svg.i {
 }
 .copy-link:hover {
   color: var(--accent);
-  border-bottom-color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 .tour-controls {
   display: grid;
@@ -1652,6 +1661,9 @@ svg.i {
     padding: 16px max(16px, env(safe-area-inset-right))
       max(20px, env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
+  }
+  .drawer-body {
+    padding-bottom: max(22px, calc(env(safe-area-inset-bottom) + 16px));
   }
   .detail-close {
     width: 44px;

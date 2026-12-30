@@ -809,6 +809,7 @@ export function mountAtlas(root: HTMLElement): () => void {
     stopTimelinePlay();
     stopRotation();
     if (dialog.open) closeDialog(false);
+    if (drawerOpen && window.innerWidth <= 720) setDrawerOpen(false);
     const conn = getTripConnections(trip, atlasIndex);
     tourStopIndex = stopIdx ?? 0;
     const activeStop = trip.stops[tourStopIndex];

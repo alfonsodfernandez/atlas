@@ -1,0 +1,39 @@
+{
+  "javascript": [
+    {
+      "name": "index-BmODdb7h.js",
+      "bytes": 88065,
+      "gzipBytes": 30661
+    }
+  ],
+  "styles": [
+    {
+      "name": "index-tulDHE1C.css",
+      "bytes": 28389,
+      "gzipBytes": 5744
+    }
+  ],
+  "javascriptBytes": 88065,
+  "javascriptGzipBytes": 30661,
+  "cssGzipBytes": 5744,
+  "data": {
+    "atlas.json": {
+      "bytes": 20529,
+      "gzipBytes": 3022
+    }
+  },
+  "maps": {
+    "atlas-map.png": 14232,
+    "atlas-ids.png": 7887,
+    "atlas-map-detail.png": 42393,
+    "atlas-ids-detail.png": 18749
+  },
+  "detailMapBytes": 61142,
+  "initialPayloadGzipEstimateBytes": 61546,
+  "budgets": {
+    "javascriptBytes": 98304,
+    "javascriptGzipBytes": 32768,
+    "initialPayloadGzipEstimateBytes": 69632,
+    "detailMapBytes": 65536
+  }
+}
